@@ -1,0 +1,339 @@
+// ==========================================================
+// 1. المنشآت والهيكل التنظيمي والصلاحيات والتدقيق (Core & RBAC)
+// ==========================================================
+Table organization {
+  id bigint [pk, increment]
+  name varchar(255) [not null]
+  org_type varchar(20) [not null, note: 'hq | hospital | clinic | lab | pharmacy']
+  parent_id bigint [ref: >? organization.id, null]
+  enabled_modules jsonb [not null]
+  is_active boolean [not null, default: true]
+  deleted_at timestamptz
+}
+
+Table department {
+  id bigint [pk, increment]
+  organization_id bigint [not null, ref: > organization.id]
+  name varchar(255) [not null]
+  code varchar(50) [not null]
+  is_active boolean [not null, default: true]
+  deleted_at timestamptz
+}
+
+Table app_user {
+  id bigint [pk, increment]
+  username varchar(100) [unique, not null]
+  email varchar(255) [unique, not null]
+  full_name varchar(255) [not null]
+  password_hash varchar(255) [not null]
+  is_ministry_staff boolean [not null, default: false]
+  is_active boolean [not null, default: true]
+  deleted_at timestamptz
+}
+
+Table professional_license {
+  id bigint [pk, increment]
+  user_id bigint [not null, ref: > app_user.id]
+  license_number varchar(100) [unique, not null]
+  specialty varchar(255) [not null]
+  status varchar(20) [not null, note: 'active | suspended | expired | revoked']
+  expires_at date [not null]
+  issuing_authority varchar(255) [not null]
+}
+
+Table permission_group {
+  id bigint [pk, increment]
+  organization_id bigint [ref: > organization.id, null]
+  name varchar(100) [not null]
+  permissions jsonb [not null]
+  is_system boolean [not null, default: false]
+  deleted_at timestamptz
+}
+
+Table membership {
+  id bigint [pk, increment]
+  user_id bigint [not null, ref: > app_user.id]
+  organization_id bigint [not null, ref: > organization.id]
+  extra_permissions jsonb [not null]
+  is_active boolean [not null, default: true]
+  is_primary boolean [not null, default: false]
+  deleted_at timestamptz
+}
+
+Table membership_group {
+  membership_id bigint [pk, ref: > membership.id]
+  permission_group_id bigint [pk, ref: > permission_group.id]
+  assigned_at timestamptz
+}
+
+Table session {
+  id bigint [pk, increment]
+  user_id bigint [not null, ref: > app_user.id]
+  active_org_id bigint [ref: > organization.id, null]
+  refresh_token_hash varchar(255) [unique, not null]
+  expires_at timestamptz [not null]
+  revoked_at timestamptz
+}
+
+Table audit_log {
+  id bigint [pk, increment]
+  user_id bigint [ref: > app_user.id, null]
+  organization_id bigint [ref: > organization.id, null]
+  action varchar(20) [not null, note: 'CREATE | READ | UPDATE | DELETE | LOGIN | BTG | AI_SUMMARY']
+  resource varchar(100) [not null]
+  resource_id varchar(64)
+  metadata jsonb
+  created_at timestamptz [not null]
+}
+
+// ==========================================================
+// 2. الهوية الصحية الموحدة والموافقات والوصول الطارئ (MPI)
+// ==========================================================
+Table master_patient {
+  id bigint [pk, increment]
+  national_id varchar(50) [unique, null]
+  full_name varchar(255) [not null]
+  normalized_name varchar(255) [not null]
+  birth_date date [not null]
+  birth_place varchar(150)
+  gender varchar(10) [not null]
+  phone varchar(50)
+  merged_into_id bigint [ref: > master_patient.id, null]
+}
+
+Table patient {
+  id bigint [pk, increment]
+  master_patient_id bigint [not null, ref: > master_patient.id]
+  organization_id bigint [not null, ref: > organization.id]
+  local_mrn varchar(64) [not null]
+  deleted_at timestamptz
+}
+
+Table consent_record {
+  id bigint [pk, increment]
+  master_patient_id bigint [not null, ref: > master_patient.id]
+  grantor_org_id bigint [not null, ref: > organization.id]
+  grantee_org_id bigint [not null, ref: > organization.id]
+  scope varchar(30) [not null, note: 'all | encounters | labs | prescriptions']
+  granted_at timestamptz [not null]
+  expires_at timestamptz
+  is_active boolean [not null, default: true]
+}
+
+Table emergency_access_log {
+  id bigint [pk, increment]
+  master_patient_id bigint [not null, ref: > master_patient.id]
+  target_org_id bigint [not null, ref: > organization.id]
+  user_id bigint [not null, ref: > app_user.id]
+  justification text [not null]
+  accessed_at timestamptz [not null]
+}
+
+// ==========================================================
+// 3. الوحدات السريرية والمخبر (Clinical & Lab - ICD-10 / LOINC)
+// ==========================================================
+Table encounter {
+  id bigint [pk, increment]
+  organization_id bigint [not null, ref: > organization.id]
+  patient_id bigint [not null, ref: > patient.id]
+  department_id bigint [not null, ref: > department.id]
+  provider_id bigint [not null, ref: > app_user.id]
+  visit_type varchar(20) [not null, note: 'outpatient | emergency | inpatient']
+  status varchar(20) [not null, note: 'open | closed']
+  clinical_notes text
+  ai_summary text
+  visit_date timestamptz [not null]
+  deleted_at timestamptz
+}
+
+Table vital_sign {
+  id bigint [pk, increment]
+  organization_id bigint [not null, ref: > organization.id]
+  encounter_id bigint [not null, ref: > encounter.id]
+  recorded_by bigint [not null, ref: > app_user.id]
+  temperature numeric(4,1)
+  systolic_bp int
+  diastolic_bp int
+  heart_rate int
+  spo2 int
+  recorded_at timestamptz [not null]
+}
+
+Table diagnosis {
+  id bigint [pk, increment]
+  organization_id bigint [not null, ref: > organization.id]
+  encounter_id bigint [not null, ref: > encounter.id]
+  icd10_code varchar(20) [not null]
+  description varchar(255) [not null]
+  is_primary boolean [not null, default: false]
+  deleted_at timestamptz
+}
+
+Table prescription {
+  id bigint [pk, increment]
+  organization_id bigint [not null, ref: > organization.id]
+  encounter_id bigint [not null, ref: > encounter.id]
+  prescriber_id bigint [not null, ref: > app_user.id]
+  status varchar(20) [not null, note: 'pending | dispensed | cancelled']
+  created_at timestamptz [not null]
+  deleted_at timestamptz
+}
+
+Table prescription_item {
+  id bigint [pk, increment]
+  organization_id bigint [not null, ref: > organization.id]
+  prescription_id bigint [not null, ref: > prescription.id]
+  medication_name varchar(200) [not null]
+  dosage varchar(100) [not null]
+  frequency varchar(100) [not null]
+  quantity int [not null]
+}
+
+Table lab_order {
+  id bigint [pk, increment]
+  organization_id bigint [not null, ref: > organization.id]
+  encounter_id bigint [not null, ref: > encounter.id]
+  loinc_code varchar(30) [not null]
+  test_name varchar(200) [not null]
+  result_value text
+  status varchar(20) [not null, note: 'ordered | completed | cancelled']
+  result_at timestamptz
+  deleted_at timestamptz
+}
+
+// ==========================================================
+// 4. الصيدلية والمواعيد والفوترة الديناميكية والأسرّة (Operations)
+// ==========================================================
+Table medication_stock {
+  id bigint [pk, increment]
+  organization_id bigint [not null, ref: > organization.id]
+  drug_name varchar(200) [not null]
+  batch_no varchar(80) [not null]
+  quantity int [not null]
+  expiry_date date [not null]
+  deleted_at timestamptz
+}
+
+Table dispense_record {
+  id bigint [pk, increment]
+  organization_id bigint [not null, ref: > organization.id]
+  prescription_item_id bigint [not null, ref: > prescription_item.id]
+  stock_id bigint [not null, ref: > medication_stock.id]
+  dispensed_qty int [not null]
+  dispensed_by bigint [not null, ref: > app_user.id]
+  dispensed_at timestamptz [not null]
+}
+
+Table appointment {
+  id bigint [pk, increment]
+  organization_id bigint [not null, ref: > organization.id]
+  patient_id bigint [not null, ref: > patient.id]
+  department_id bigint [not null, ref: > department.id]
+  scheduled_at timestamptz [not null]
+  queue_number int [not null]
+  status varchar(20) [not null, note: 'waiting | in_progress | done | cancelled']
+  deleted_at timestamptz
+}
+
+Table invoice {
+  id bigint [pk, increment]
+  organization_id bigint [not null, ref: > organization.id]
+  patient_id bigint [not null, ref: > patient.id]
+  encounter_id bigint [ref: > encounter.id, null]
+  total_amount numeric(12,2) [not null]
+  status varchar(20) [not null, note: 'unpaid | partial | paid | cancelled']
+  created_at timestamptz [not null]
+  deleted_at timestamptz
+}
+
+Table invoice_item {
+  id bigint [pk, increment]
+  organization_id bigint [not null, ref: > organization.id]
+  invoice_id bigint [not null, ref: > invoice.id]
+  service_type varchar(20) [not null, note: 'encounter | lab | pharmacy | bed']
+  reference_id bigint
+  description varchar(255) [not null]
+  quantity int [not null]
+  unit_price numeric(12,2) [not null]
+}
+
+Table payment {
+  id bigint [pk, increment]
+  organization_id bigint [not null, ref: > organization.id]
+  invoice_id bigint [not null, ref: > invoice.id]
+  amount numeric(12,2) [not null]
+  method varchar(20) [not null, note: 'cash | card | transfer']
+  received_by bigint [not null, ref: > app_user.id]
+  paid_at timestamptz [not null]
+}
+
+Table ward {
+  id bigint [pk, increment]
+  organization_id bigint [not null, ref: > organization.id]
+  department_id bigint [not null, ref: > department.id]
+  name varchar(100) [not null]
+  floor varchar(30)
+  deleted_at timestamptz
+}
+
+Table bed {
+  id bigint [pk, increment]
+  organization_id bigint [not null, ref: > organization.id]
+  ward_id bigint [not null, ref: > ward.id]
+  bed_code varchar(30) [not null]
+  status varchar(20) [not null, note: 'available | occupied | maintenance']
+  deleted_at timestamptz
+}
+
+Table bed_admission {
+  id bigint [pk, increment]
+  organization_id bigint [not null, ref: > organization.id]
+  bed_id bigint [not null, ref: > bed.id]
+  patient_id bigint [not null, ref: > patient.id]
+  encounter_id bigint [not null, ref: > encounter.id]
+  admitted_at timestamptz [not null]
+  discharged_at timestamptz
+}
+
+// ==========================================================
+// تجميعات بصرية (TableGroups) لترتيب المخطط داخل dbdiagram.io
+// ==========================================================
+TableGroup Core_RBAC_Audit [color: #1E3A8A] {
+  organization
+  department
+  app_user
+  professional_license
+  permission_group
+  membership
+  membership_group
+  session
+  audit_log
+}
+
+TableGroup MPI_Consent_BTG [color: #0F766E] {
+  master_patient
+  patient
+  consent_record
+  emergency_access_log
+}
+
+TableGroup Clinical_Lab [color: #0369A1] {
+  encounter
+  vital_sign
+  diagnosis
+  prescription
+  prescription_item
+  lab_order
+}
+
+TableGroup Operations_Billing_Beds [color: #4338CA] {
+  medication_stock
+  dispense_record
+  appointment
+  invoice
+  invoice_item
+  payment
+  ward
+  bed
+  bed_admission
+}
