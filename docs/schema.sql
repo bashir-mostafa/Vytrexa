@@ -632,6 +632,66 @@ CREATE POLICY policy_bed_admission_update ON bed_admission FOR UPDATE
   USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)))
   WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
 
+-- MPI Tables RLS Policies
+CREATE POLICY policy_consent_record_select ON consent_record FOR SELECT
+  USING (grantor_org_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1))
+      OR grantee_org_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+
+CREATE POLICY policy_consent_record_insert ON consent_record FOR INSERT
+  WITH CHECK (grantor_org_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1))
+      OR grantee_org_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+
+CREATE POLICY policy_consent_record_update ON consent_record FOR UPDATE
+  USING (grantor_org_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1))
+      OR grantee_org_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)))
+  WITH CHECK (grantor_org_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1))
+      OR grantee_org_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+
+CREATE POLICY policy_emergency_access_log_select ON emergency_access_log FOR SELECT
+  USING (target_org_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+
+CREATE POLICY policy_emergency_access_log_insert ON emergency_access_log FOR INSERT
+  WITH CHECK (target_org_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+
+CREATE POLICY policy_emergency_access_log_update ON emergency_access_log FOR UPDATE
+  USING (target_org_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)))
+  WITH CHECK (target_org_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+
+-- RBAC Tables RLS Policies
+CREATE POLICY policy_membership_select ON membership FOR SELECT
+  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+
+CREATE POLICY policy_membership_insert ON membership FOR INSERT
+  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+
+CREATE POLICY policy_membership_update ON membership FOR UPDATE
+  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)))
+  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+
+CREATE POLICY policy_membership_group_select ON membership_group FOR SELECT
+  USING (membership_id IN (SELECT id FROM membership WHERE organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1))));
+
+CREATE POLICY policy_membership_group_insert ON membership_group FOR INSERT
+  WITH CHECK (membership_id IN (SELECT id FROM membership WHERE organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1))));
+
+CREATE POLICY policy_membership_group_update ON membership_group FOR UPDATE
+  USING (membership_id IN (SELECT id FROM membership WHERE organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1))))
+  WITH CHECK (membership_id IN (SELECT id FROM membership WHERE organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1))));
+
+CREATE POLICY policy_permission_group_select ON permission_group FOR SELECT
+  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1))
+      OR organization_id IS NULL);
+
+CREATE POLICY policy_permission_group_insert ON permission_group FOR INSERT
+  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1))
+      OR organization_id IS NULL);
+
+CREATE POLICY policy_permission_group_update ON permission_group FOR UPDATE
+  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1))
+      OR organization_id IS NULL)
+  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1))
+      OR organization_id IS NULL);
+
 -- ==========================================================
 -- Audit Log Protection: Revoke UPDATE & DELETE from vytrexa_app
 -- ==========================================================
