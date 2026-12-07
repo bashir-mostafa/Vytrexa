@@ -35,12 +35,15 @@ CREATE TABLE app_user (
   username VARCHAR(100) UNIQUE NOT NULL,
   email VARCHAR(255) UNIQUE NOT NULL,
   full_name VARCHAR(255) NOT NULL,
-  password_hash VARCHAR(255) NOT NULL,
+  password VARCHAR(128) NOT NULL,
+  last_login TIMESTAMPTZ,
   is_ministry_staff BOOLEAN NOT NULL DEFAULT false,
   is_active BOOLEAN NOT NULL DEFAULT true,
   deleted_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+  updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+  organization_id BIGINT REFERENCES organization(id) ON DELETE SET NULL,
+  default_department_id BIGINT REFERENCES department(id) ON DELETE SET NULL
 );
 
 CREATE TABLE professional_license (
@@ -463,233 +466,233 @@ ALTER TABLE permission_group FORCE ROW LEVEL SECURITY;
 
 -- RLS Policies: SELECT, INSERT, UPDATE by organization_id
 CREATE POLICY policy_department_select ON department FOR SELECT
-  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_department_insert ON department FOR INSERT
-  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_department_update ON department FOR UPDATE
-  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)))
-  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)))
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_patient_select ON patient FOR SELECT
-  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_patient_insert ON patient FOR INSERT
-  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_patient_update ON patient FOR UPDATE
-  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)))
-  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)))
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_encounter_select ON encounter FOR SELECT
-  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_encounter_insert ON encounter FOR INSERT
-  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_encounter_update ON encounter FOR UPDATE
-  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)))
-  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)))
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_vital_sign_select ON vital_sign FOR SELECT
-  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_vital_sign_insert ON vital_sign FOR INSERT
-  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_vital_sign_update ON vital_sign FOR UPDATE
-  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)))
-  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)))
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_diagnosis_select ON diagnosis FOR SELECT
-  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_diagnosis_insert ON diagnosis FOR INSERT
-  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_diagnosis_update ON diagnosis FOR UPDATE
-  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)))
-  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)))
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_prescription_select ON prescription FOR SELECT
-  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_prescription_insert ON prescription FOR INSERT
-  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_prescription_update ON prescription FOR UPDATE
-  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)))
-  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)))
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_prescription_item_select ON prescription_item FOR SELECT
-  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_prescription_item_insert ON prescription_item FOR INSERT
-  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_prescription_item_update ON prescription_item FOR UPDATE
-  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)))
-  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)))
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_lab_order_select ON lab_order FOR SELECT
-  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_lab_order_insert ON lab_order FOR INSERT
-  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_lab_order_update ON lab_order FOR UPDATE
-  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)))
-  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)))
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_medication_stock_select ON medication_stock FOR SELECT
-  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_medication_stock_insert ON medication_stock FOR INSERT
-  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_medication_stock_update ON medication_stock FOR UPDATE
-  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)))
-  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)))
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_dispense_record_select ON dispense_record FOR SELECT
-  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_dispense_record_insert ON dispense_record FOR INSERT
-  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_dispense_record_update ON dispense_record FOR UPDATE
-  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)))
-  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)))
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_appointment_select ON appointment FOR SELECT
-  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_appointment_insert ON appointment FOR INSERT
-  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_appointment_update ON appointment FOR UPDATE
-  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)))
-  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)))
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_invoice_select ON invoice FOR SELECT
-  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_invoice_insert ON invoice FOR INSERT
-  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_invoice_update ON invoice FOR UPDATE
-  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)))
-  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)))
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_invoice_item_select ON invoice_item FOR SELECT
-  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_invoice_item_insert ON invoice_item FOR INSERT
-  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_invoice_item_update ON invoice_item FOR UPDATE
-  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)))
-  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)))
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_payment_select ON payment FOR SELECT
-  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_payment_insert ON payment FOR INSERT
-  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_payment_update ON payment FOR UPDATE
-  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)))
-  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)))
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_ward_select ON ward FOR SELECT
-  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_ward_insert ON ward FOR INSERT
-  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_ward_update ON ward FOR UPDATE
-  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)))
-  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)))
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_bed_select ON bed FOR SELECT
-  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_bed_insert ON bed FOR INSERT
-  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_bed_update ON bed FOR UPDATE
-  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)))
-  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)))
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_bed_admission_select ON bed_admission FOR SELECT
-  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_bed_admission_insert ON bed_admission FOR INSERT
-  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_bed_admission_update ON bed_admission FOR UPDATE
-  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)))
-  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)))
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 -- MPI Tables RLS Policies
 CREATE POLICY policy_consent_record_select ON consent_record FOR SELECT
-  USING (grantor_org_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1))
-      OR grantee_org_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  USING (grantor_org_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+      OR grantee_org_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_consent_record_insert ON consent_record FOR INSERT
-  WITH CHECK (grantor_org_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1))
-      OR grantee_org_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  WITH CHECK (grantor_org_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+      OR grantee_org_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_consent_record_update ON consent_record FOR UPDATE
-  USING (grantor_org_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1))
-      OR grantee_org_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)))
-  WITH CHECK (grantor_org_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1))
-      OR grantee_org_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  USING (grantor_org_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+      OR grantee_org_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)))
+  WITH CHECK (grantor_org_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+      OR grantee_org_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_emergency_access_log_select ON emergency_access_log FOR SELECT
-  USING (target_org_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  USING (target_org_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_emergency_access_log_insert ON emergency_access_log FOR INSERT
-  WITH CHECK (target_org_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  WITH CHECK (target_org_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_emergency_access_log_update ON emergency_access_log FOR UPDATE
-  USING (target_org_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)))
-  WITH CHECK (target_org_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  USING (target_org_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)))
+  WITH CHECK (target_org_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 -- RBAC Tables RLS Policies
 CREATE POLICY policy_membership_select ON membership FOR SELECT
-  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_membership_insert ON membership FOR INSERT
-  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_membership_update ON membership FOR UPDATE
-  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)))
-  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1)));
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)))
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_membership_group_select ON membership_group FOR SELECT
-  USING (membership_id IN (SELECT id FROM membership WHERE organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1))));
+  USING (membership_id IN (SELECT id FROM membership WHERE organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))));
 
 CREATE POLICY policy_membership_group_insert ON membership_group FOR INSERT
-  WITH CHECK (membership_id IN (SELECT id FROM membership WHERE organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1))));
+  WITH CHECK (membership_id IN (SELECT id FROM membership WHERE organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))));
 
 CREATE POLICY policy_membership_group_update ON membership_group FOR UPDATE
-  USING (membership_id IN (SELECT id FROM membership WHERE organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1))))
-  WITH CHECK (membership_id IN (SELECT id FROM membership WHERE organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1))));
+  USING (membership_id IN (SELECT id FROM membership WHERE organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))))
+  WITH CHECK (membership_id IN (SELECT id FROM membership WHERE organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))));
 
 CREATE POLICY policy_permission_group_select ON permission_group FOR SELECT
-  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1))
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
       OR organization_id IS NULL);
 
 CREATE POLICY policy_permission_group_insert ON permission_group FOR INSERT
-  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1))
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
       OR organization_id IS NULL);
 
 CREATE POLICY policy_permission_group_update ON permission_group FOR UPDATE
-  USING (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1))
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
       OR organization_id IS NULL)
-  WITH CHECK (organization_id = (SELECT COALESCE(current_setting('app.current_tenant_id', true)::bigint, -1))
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
       OR organization_id IS NULL);
 
 -- ==========================================================

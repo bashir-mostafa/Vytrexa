@@ -1,0 +1,33 @@
+from django.urls import path, include
+from rest_framework.routers import DefaultRouter
+from accounts.views import (
+    CustomTokenObtainPairView,
+    CustomTokenRefreshView,
+    me_view,
+    switch_org_view,
+    UserViewSet,
+    ProfessionalLicenseViewSet,
+    PermissionGroupViewSet,
+    MembershipViewSet,
+    SessionViewSet,
+    AuditLogViewSet,
+)
+
+router = DefaultRouter()
+router.register(r'users', UserViewSet, basename='user')
+router.register(r'licenses', ProfessionalLicenseViewSet, basename='license')
+router.register(r'permission-groups', PermissionGroupViewSet, basename='permissiongroup')
+router.register(r'memberships', MembershipViewSet, basename='membership')
+router.register(r'sessions', SessionViewSet, basename='session')
+router.register(r'audit-logs', AuditLogViewSet, basename='auditlog')
+
+urlpatterns = [
+    # Authentication endpoints
+    path('login/', CustomTokenObtainPairView.as_view(), name='token_obtain_pair'),
+    path('refresh/', CustomTokenRefreshView.as_view(), name='token_refresh'),
+    path('me/', me_view, name='me'),
+    path('switch-org/', switch_org_view, name='switch_org'),
+    
+    # API endpoints
+    path('', include(router.urls)),
+]

@@ -13,13 +13,20 @@ def get_current_tenant_id() -> Optional[int]:
 
 
 def set_current_tenant_id(tenant_id: Optional[int]) -> None:
+    if tenant_id is None or not str(tenant_id).strip():
+        tenant_id = None
+    else:
+        tenant_id = int(tenant_id)
+
     _current_tenant_id.set(tenant_id)
-    try:
-        val = str(tenant_id) if tenant_id is not None else '-1'
-        with connection.cursor() as cursor:
-            cursor.execute("SET custom.app.current_tenant_id = %s", [val])
-    except Exception:
-        pass
+    with connection.cursor() as cursor:
+        if tenant_id is None:
+            cursor.execute("RESET app.current_tenant_id")
+        else:
+            cursor.execute(
+                "SELECT set_config('app.current_tenant_id', %s, false)",
+                [str(tenant_id)],
+            )
 
 
 def get_current_user_id() -> Optional[int]:

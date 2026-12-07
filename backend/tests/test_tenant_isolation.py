@@ -1,5 +1,5 @@
 import pytest
-from django.db import connection
+from django.db import connection, transaction
 from core.models import Organization, Department
 from core.context import (
     set_current_tenant_id,
@@ -36,6 +36,7 @@ class TestTenantManagerNoContext:
         assert hasattr(Department, 'all_objects')
 
 
+@pytest.mark.django_db
 class TestContextVariables:
     """Test contextvars helpers work correctly."""
 
@@ -66,7 +67,7 @@ class TestContextVariables:
         set_current_tenant_id(None)
 
 
-@pytest.mark.django_db(transaction=True)
+@pytest.mark.django_db
 class TestRLSIsoation:
     """Test RLS isolation using Django ORM and raw SQL against the real database."""
 
@@ -167,7 +168,8 @@ class TestRLSIsoation:
         )
 
         with pytest.raises(Exception):
-            dept.save()
+            with transaction.atomic():
+                dept.save()
 
     def test_tenant_a_cannot_update_tenant_b_via_orm(self):
         """Tenant A cannot update Tenant B records via Django ORM"""
