@@ -1,3 +1,86 @@
 from django.db import models
+from core.context import get_current_tenant_id
 
-# Create your models here.
+
+class TenantManager(models.Manager):
+    """
+    Manager that automatically filters querysets by the current tenant.
+    Returns qs.none() when no tenant context is set.
+    """
+    def get_queryset(self):
+        tenant_id = get_current_tenant_id()
+        if not tenant_id:
+            return super().get_queryset().none()
+        return super().get_queryset().filter(organization_id=tenant_id)
+
+
+class Organization(models.Model):
+    """
+    Represents a tenant organization (e.g., hospital, clinic, lab, pharmacy, HQ).
+    """
+    ORG_TYPE_CHOICES = [
+        ('hq', 'HQ'),
+        ('hospital', 'Hospital'),
+        ('clinic', 'Clinic'),
+        ('lab', 'Lab'),
+        ('pharmacy', 'Pharmacy'),
+    ]
+
+    name = models.CharField(max_length=255)
+    org_type = models.CharField(max_length=20, choices=ORG_TYPE_CHOICES)
+    parent = models.ForeignKey(
+        'self',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='children',
+        db_column='parent_id',
+    )
+    enabled_modules = models.JSONField(default=dict)
+    is_active = models.BooleanField(default=True)
+    deleted_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'organization'
+
+    def __str__(self):
+        return f"{self.name} ({self.org_type})"
+
+
+class TenantModel(models.Model):
+    """
+    Abstract base model for all tenant-scoped entities.
+    Enforces organization_id foreign key and TenantManager.
+    """
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.CASCADE,
+        db_column='organization_id',
+        related_name='%(class)ss',
+    )
+
+    objects = TenantManager()
+    all_objects = models.Manager()
+
+    class Meta:
+        abstract = True
+
+
+class Department(TenantModel):
+    """
+    Department within an organization. Inherits TenantModel for tenant isolation.
+    """
+    name = models.CharField(max_length=255)
+    code = models.CharField(max_length=50)
+    is_active = models.BooleanField(default=True)
+    deleted_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'department'
+
+    def __str__(self):
+        return f"{self.name} - {self.code}"
