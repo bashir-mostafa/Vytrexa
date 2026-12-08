@@ -1,4 +1,5 @@
 import pytest
+from django.core.management import call_command
 from django.db import connection
 from accounts.models import User, ProfessionalLicense, PermissionGroup, Membership, MembershipGroup, Session, AuditLog
 from core.models import Organization, Department
@@ -6,6 +7,7 @@ from core.context import set_current_tenant_id, set_current_user_id, set_is_mini
 from unittest.mock import patch
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import AccessToken
+from uuid import uuid4
 
 pytestmark = pytest.mark.django_db
 
@@ -68,6 +70,25 @@ class TestUserModel:
         
         assert user.is_ministry_staff is True
         assert user.organization is None
+
+    def test_createsuperuser_command_maps_admin_flags(self):
+        suffix = uuid4().hex
+        email = f'superuser-{suffix}@example.test'
+        username = f'superuser-{suffix}'
+
+        call_command(
+            'createsuperuser',
+            interactive=False,
+            email=email,
+            username=username,
+            full_name='Operations Superuser',
+            verbosity=0,
+        )
+
+        user = User.objects.get(email=email)
+        assert user.is_staff is True
+        assert user.is_superuser is True
+        assert user.is_ministry_staff is True
     
     def test_user_str_representation(self):
         """Test user string representation."""

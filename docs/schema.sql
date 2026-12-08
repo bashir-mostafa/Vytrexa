@@ -399,11 +399,12 @@ CREATE TABLE medication_stock (
   organization_id BIGINT NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
   drug_name VARCHAR(200) NOT NULL,
   batch_no VARCHAR(80) NOT NULL,
-  quantity INT NOT NULL,
+  quantity INT NOT NULL CHECK (quantity >= 0),
+  unit_price NUMERIC(12, 2) NOT NULL CHECK (unit_price >= 0),
   expiry_date DATE NOT NULL,
   deleted_at TIMESTAMPTZ,
-  created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE dispense_record (
@@ -420,26 +421,29 @@ CREATE TABLE dispense_record (
 CREATE TABLE appointment (
   id BIGSERIAL PRIMARY KEY,
   organization_id BIGINT NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
-  patient_id BIGINT NOT NULL REFERENCES patient(id) ON DELETE CASCADE,
+  patient_id BIGINT NOT NULL REFERENCES master_patient(id) ON DELETE CASCADE,
   department_id BIGINT NOT NULL REFERENCES department(id) ON DELETE CASCADE,
+  provider_id BIGINT REFERENCES app_user(id) ON DELETE SET NULL,
   scheduled_at TIMESTAMPTZ NOT NULL,
-  queue_number INT NOT NULL,
-  status VARCHAR(20) NOT NULL CHECK (status IN ('waiting', 'in_progress', 'done', 'cancelled')),
+  queue_number INT NOT NULL CHECK (queue_number > 0),
+  status VARCHAR(20) NOT NULL DEFAULT 'scheduled'
+    CHECK (status IN ('scheduled', 'checked_in', 'in_progress', 'completed', 'cancelled')),
+  reason TEXT NOT NULL DEFAULT '',
   deleted_at TIMESTAMPTZ,
-  created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE invoice (
   id BIGSERIAL PRIMARY KEY,
   organization_id BIGINT NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
-  patient_id BIGINT NOT NULL REFERENCES patient(id) ON DELETE CASCADE,
+  patient_id BIGINT NOT NULL REFERENCES master_patient(id) ON DELETE CASCADE,
   encounter_id BIGINT REFERENCES encounter(id) ON DELETE SET NULL,
-  total_amount NUMERIC(12, 2) NOT NULL,
-  status VARCHAR(20) NOT NULL CHECK (status IN ('unpaid', 'partial', 'paid', 'cancelled')),
+  total_amount NUMERIC(12, 2) NOT NULL DEFAULT 0 CHECK (total_amount >= 0),
+  status VARCHAR(20) NOT NULL DEFAULT 'unpaid' CHECK (status IN ('unpaid', 'partial', 'paid')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
   deleted_at TIMESTAMPTZ,
-  updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE invoice_item (
@@ -449,20 +453,25 @@ CREATE TABLE invoice_item (
   service_type VARCHAR(20) NOT NULL CHECK (service_type IN ('encounter', 'lab', 'pharmacy', 'bed')),
   reference_id BIGINT,
   description VARCHAR(255) NOT NULL,
-  quantity INT NOT NULL,
-  unit_price NUMERIC(12, 2) NOT NULL,
-  created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+  quantity INT NOT NULL CHECK (quantity > 0),
+  unit_price NUMERIC(12, 2) NOT NULL CHECK (unit_price >= 0),
+  total_price NUMERIC(12, 2) NOT NULL DEFAULT 0 CHECK (total_price >= 0),
+  deleted_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE payment (
   id BIGSERIAL PRIMARY KEY,
   organization_id BIGINT NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
   invoice_id BIGINT NOT NULL REFERENCES invoice(id) ON DELETE CASCADE,
-  amount NUMERIC(12, 2) NOT NULL,
+  amount NUMERIC(12, 2) NOT NULL CHECK (amount > 0),
   method VARCHAR(20) NOT NULL CHECK (method IN ('cash', 'card', 'transfer')),
   received_by BIGINT NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
-  paid_at TIMESTAMPTZ NOT NULL,
-  created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+  paid_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  deleted_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE ward (
@@ -491,12 +500,13 @@ CREATE TABLE bed_admission (
   id BIGSERIAL PRIMARY KEY,
   organization_id BIGINT NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
   bed_id BIGINT NOT NULL REFERENCES bed(id) ON DELETE CASCADE,
-  patient_id BIGINT NOT NULL REFERENCES patient(id) ON DELETE CASCADE,
+  patient_id BIGINT NOT NULL REFERENCES master_patient(id) ON DELETE CASCADE,
   encounter_id BIGINT NOT NULL REFERENCES encounter(id) ON DELETE CASCADE,
   admitted_at TIMESTAMPTZ NOT NULL,
   discharged_at TIMESTAMPTZ,
-  created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+  deleted_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 -- ==========================================================
@@ -549,25 +559,22 @@ CREATE INDEX idx_lab_result_status ON lab_result(status);
 CREATE INDEX idx_medication_dispense_org_patient ON medication_dispense(organization_id, patient_id);
 CREATE INDEX idx_medication_dispense_prescription ON medication_dispense(prescription_id);
 CREATE INDEX idx_medication_dispense_status ON medication_dispense(status);
-CREATE INDEX idx_medication_stock_organization ON medication_stock(organization_id);
-CREATE INDEX idx_medication_stock_expiry ON medication_stock(expiry_date);
+CREATE INDEX idx_stock_org_medication ON medication_stock(organization_id, drug_name);
+CREATE INDEX idx_stock_org_batch ON medication_stock(organization_id, batch_no);
 CREATE INDEX idx_dispense_record_organization ON dispense_record(organization_id);
-CREATE INDEX idx_appointment_organization ON appointment(organization_id);
-CREATE INDEX idx_appointment_patient ON appointment(patient_id);
-CREATE INDEX idx_appointment_department ON appointment(department_id);
-CREATE INDEX idx_appointment_scheduled ON appointment(scheduled_at);
-CREATE INDEX idx_invoice_organization ON invoice(organization_id);
-CREATE INDEX idx_invoice_patient ON invoice(patient_id);
-CREATE INDEX idx_invoice_status ON invoice(status);
-CREATE INDEX idx_invoice_item_invoice ON invoice_item(invoice_id);
-CREATE INDEX idx_payment_invoice ON payment(invoice_id);
-CREATE INDEX idx_payment_organization ON payment(organization_id);
+CREATE INDEX idx_appt_org_dept_date ON appointment(organization_id, department_id, scheduled_at);
+CREATE INDEX idx_appt_org_status ON appointment(organization_id, status);
+CREATE INDEX idx_invoice_org_patient ON invoice(organization_id, patient_id);
+CREATE INDEX idx_invoice_org_status ON invoice(organization_id, status);
+CREATE INDEX idx_invoice_item_org_invoice ON invoice_item(organization_id, invoice_id);
+CREATE INDEX idx_payment_org_invoice ON payment(organization_id, invoice_id);
 CREATE INDEX idx_ward_organization ON ward(organization_id);
 CREATE INDEX idx_bed_organization ON bed(organization_id);
 CREATE INDEX idx_bed_ward ON bed(ward_id);
-CREATE INDEX idx_bed_admission_organization ON bed_admission(organization_id);
+CREATE INDEX idx_bed_adm_org_patient ON bed_admission(organization_id, patient_id);
 CREATE INDEX idx_bed_admission_bed ON bed_admission(bed_id);
-CREATE INDEX idx_bed_admission_patient ON bed_admission(patient_id);
+CREATE UNIQUE INDEX uq_bed_admission_active_bed
+  ON bed_admission(bed_id) WHERE discharged_at IS NULL;
 
 -- ==========================================================
 -- Row Level Security (RLS) with Multi-Tenancy
@@ -1237,16 +1244,6 @@ CREATE TRIGGER trigger_guard_external_prescription_dispense
   BEFORE UPDATE ON prescription
   FOR EACH ROW EXECUTE FUNCTION guard_external_prescription_dispense();
 
-CREATE POLICY policy_medication_stock_select ON medication_stock FOR SELECT
-  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
-
-CREATE POLICY policy_medication_stock_insert ON medication_stock FOR INSERT
-  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
-
-CREATE POLICY policy_medication_stock_update ON medication_stock FOR UPDATE
-  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)))
-  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
-
 CREATE POLICY policy_dispense_record_select ON dispense_record FOR SELECT
   USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
@@ -1257,73 +1254,35 @@ CREATE POLICY policy_dispense_record_update ON dispense_record FOR UPDATE
   USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)))
   WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
-CREATE POLICY policy_appointment_select ON appointment FOR SELECT
-  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
-
-CREATE POLICY policy_appointment_insert ON appointment FOR INSERT
-  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
-
-CREATE POLICY policy_appointment_update ON appointment FOR UPDATE
+CREATE POLICY policy_operations_medication_stock_tenant ON medication_stock FOR ALL
   USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)))
   WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
-CREATE POLICY policy_invoice_select ON invoice FOR SELECT
-  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
-
-CREATE POLICY policy_invoice_insert ON invoice FOR INSERT
-  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
-
-CREATE POLICY policy_invoice_update ON invoice FOR UPDATE
+CREATE POLICY policy_operations_appointment_tenant ON appointment FOR ALL
   USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)))
   WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
-CREATE POLICY policy_invoice_item_select ON invoice_item FOR SELECT
-  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
-
-CREATE POLICY policy_invoice_item_insert ON invoice_item FOR INSERT
-  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
-
-CREATE POLICY policy_invoice_item_update ON invoice_item FOR UPDATE
+CREATE POLICY policy_operations_invoice_tenant ON invoice FOR ALL
   USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)))
   WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
-CREATE POLICY policy_payment_select ON payment FOR SELECT
-  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
-
-CREATE POLICY policy_payment_insert ON payment FOR INSERT
-  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
-
-CREATE POLICY policy_payment_update ON payment FOR UPDATE
+CREATE POLICY policy_operations_invoice_item_tenant ON invoice_item FOR ALL
   USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)))
   WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
-CREATE POLICY policy_ward_select ON ward FOR SELECT
-  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
-
-CREATE POLICY policy_ward_insert ON ward FOR INSERT
-  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
-
-CREATE POLICY policy_ward_update ON ward FOR UPDATE
+CREATE POLICY policy_operations_payment_tenant ON payment FOR ALL
   USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)))
   WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
-CREATE POLICY policy_bed_select ON bed FOR SELECT
-  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
-
-CREATE POLICY policy_bed_insert ON bed FOR INSERT
-  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
-
-CREATE POLICY policy_bed_update ON bed FOR UPDATE
+CREATE POLICY policy_operations_ward_tenant ON ward FOR ALL
   USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)))
   WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
-CREATE POLICY policy_bed_admission_select ON bed_admission FOR SELECT
-  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
-
-CREATE POLICY policy_bed_admission_insert ON bed_admission FOR INSERT
+CREATE POLICY policy_operations_bed_tenant ON bed FOR ALL
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)))
   WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
-CREATE POLICY policy_bed_admission_update ON bed_admission FOR UPDATE
+CREATE POLICY policy_operations_bed_admission_tenant ON bed_admission FOR ALL
   USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)))
   WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 

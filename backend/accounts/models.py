@@ -7,6 +7,23 @@ from core.context import get_current_tenant_id
 
 class UserManager(BaseUserManager):
     """Custom manager for User model."""
+
+    @staticmethod
+    def _map_admin_flags(extra_fields):
+        is_staff = extra_fields.pop('is_staff', None)
+        is_superuser = extra_fields.pop('is_superuser', None)
+        requested_flags = [
+            flag for flag in (is_staff, is_superuser) if flag is not None
+        ]
+        if requested_flags and any(flag != requested_flags[0] for flag in requested_flags):
+            raise ValueError('is_staff and is_superuser must have the same value')
+
+        if requested_flags:
+            requested_value = requested_flags[0]
+            ministry_staff = extra_fields.get('is_ministry_staff')
+            if ministry_staff is not None and ministry_staff != requested_value:
+                raise ValueError('is_ministry_staff must match the admin flags')
+            extra_fields['is_ministry_staff'] = requested_value
     
     def create_user(self, email, username, password=None, **extra_fields):
         if not email:
@@ -14,6 +31,7 @@ class UserManager(BaseUserManager):
         if not username:
             raise ValueError('Username is required')
         
+        self._map_admin_flags(extra_fields)
         email = self.normalize_email(email)
         user = self.model(email=email, username=username, **extra_fields)
         user.set_password(password)
@@ -22,8 +40,15 @@ class UserManager(BaseUserManager):
     
     def create_superuser(self, email, username, password=None, **extra_fields):
         extra_fields.setdefault('is_staff', True)
+        extra_fields.setdefault('is_superuser', True)
         extra_fields.setdefault('is_active', True)
-        extra_fields.setdefault('is_ministry_staff', False)
+        extra_fields.setdefault('is_ministry_staff', True)
+        if extra_fields['is_staff'] is not True:
+            raise ValueError('Superusers must have is_staff=True')
+        if extra_fields['is_superuser'] is not True:
+            raise ValueError('Superusers must have is_superuser=True')
+        if extra_fields['is_ministry_staff'] is not True:
+            raise ValueError('Superusers must have is_ministry_staff=True')
         return self.create_user(email, username, password, **extra_fields)
 
 

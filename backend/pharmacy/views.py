@@ -9,6 +9,7 @@ from accounts.models import AuditLog
 from accounts.permissions import HasOrgPermission
 from clinical.access import accessible_patient_ids, current_tenant_id
 from clinical.models import Prescription
+from operations.models import MedicationStock
 from pharmacy.models import MedicationDispense
 from pharmacy.serializers import MedicationDispenseSerializer
 
@@ -88,6 +89,32 @@ class MedicationDispenseViewSet(
         dispense_status = serializer.validated_data.get('status', 'dispensed')
         if dispense_status == 'cancelled':
             raise ValidationError({'status': 'A new dispense cannot be created as cancelled.'})
+        quantity = serializer.validated_data['quantity_dispensed']
+        stock_records = MedicationStock.all_objects.select_for_update().filter(
+            organization_id=tenant_id,
+            medication_name__iexact=prescription.medication_name,
+            deleted_at__isnull=True,
+        )
+        batch_number = serializer.validated_data.get('batch_number')
+        matching_stock = stock_records
+        if batch_number:
+            matching_stock = matching_stock.filter(batch_number=batch_number)
+        if stock_records.exists():
+            stock = matching_stock.filter(
+                expiry_date__gte=timezone.localdate(),
+                quantity_available__gte=quantity,
+            ).order_by('expiry_date', 'pk').first()
+            if stock is None:
+                raise ValidationError({
+                    'quantity_dispensed': (
+                        'No unexpired stock batch has enough quantity for this dispense.'
+                    )
+                })
+            stock.quantity_available -= quantity
+            stock.save(update_fields=['quantity_available', 'updated_at'])
+            if not batch_number:
+                serializer.validated_data['batch_number'] = stock.batch_number
+
         dispense = serializer.save(
             organization_id=tenant_id,
             prescription=prescription,
