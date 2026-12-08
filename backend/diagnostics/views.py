@@ -7,7 +7,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from accounts.models import AuditLog
-from accounts.permissions import HasOrgPermission
+from accounts.permissions import HasOrgPermission, IsModuleEnabled
 from clinical.access import accessible_patient_ids, current_tenant_id
 from clinical.models import ClinicalOrder
 from diagnostics.models import LabResult
@@ -22,7 +22,8 @@ class LabResultViewSet(
 ):
     queryset = LabResult.all_objects.all()
     serializer_class = LabResultSerializer
-    permission_classes = [IsAuthenticated, HasOrgPermission]
+    permission_classes = [IsAuthenticated, IsModuleEnabled, HasOrgPermission]
+    required_module = 'diagnostics'
     required_permission = 'lab.view'
     action_permissions = {
         'list': 'lab.view',

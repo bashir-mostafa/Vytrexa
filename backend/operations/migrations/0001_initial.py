@@ -97,7 +97,40 @@ class Migration(migrations.Migration):
             },
         ),
         migrations.SeparateDatabaseAndState(
-            database_operations=[],
+            database_operations=[
+                migrations.RunSQL(
+                    sql="""
+                        CREATE TABLE IF NOT EXISTS ward (
+                            id BIGSERIAL PRIMARY KEY,
+                            organization_id BIGINT NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
+                            department_id BIGINT NOT NULL REFERENCES department(id) ON DELETE CASCADE,
+                            name VARCHAR(100) NOT NULL,
+                            floor VARCHAR(30),
+                            deleted_at TIMESTAMPTZ,
+                            created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+                            updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+                        );
+                        CREATE TABLE IF NOT EXISTS bed (
+                            id BIGSERIAL PRIMARY KEY,
+                            organization_id BIGINT NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
+                            ward_id BIGINT NOT NULL REFERENCES ward(id) ON DELETE CASCADE,
+                            bed_code VARCHAR(30) NOT NULL,
+                            status VARCHAR(20) NOT NULL CHECK (
+                                status IN ('available', 'occupied', 'maintenance')
+                            ),
+                            deleted_at TIMESTAMPTZ,
+                            created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+                            updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+                        );
+                        CREATE INDEX IF NOT EXISTS idx_ward_organization
+                            ON ward(organization_id);
+                        CREATE INDEX IF NOT EXISTS idx_bed_organization
+                            ON bed(organization_id);
+                        CREATE INDEX IF NOT EXISTS idx_bed_ward ON bed(ward_id);
+                    """,
+                    reverse_sql=migrations.RunSQL.noop,
+                ),
+            ],
             state_operations=[
                 migrations.CreateModel(
                     name='Ward',

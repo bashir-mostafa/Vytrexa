@@ -6,7 +6,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from accounts.models import AuditLog
-from accounts.permissions import HasOrgPermission
+from accounts.permissions import HasOrgPermission, IsModuleEnabled
 from clinical.access import accessible_patient_ids, current_tenant_id
 from clinical.models import Prescription
 from operations.models import MedicationStock
@@ -22,7 +22,8 @@ class MedicationDispenseViewSet(
 ):
     queryset = MedicationDispense.all_objects.all()
     serializer_class = MedicationDispenseSerializer
-    permission_classes = [IsAuthenticated, HasOrgPermission]
+    permission_classes = [IsAuthenticated, IsModuleEnabled, HasOrgPermission]
+    required_module = 'pharmacy'
     action_permissions = {
         'list': 'pharmacy.view',
         'retrieve': 'pharmacy.view',

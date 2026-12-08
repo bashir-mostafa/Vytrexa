@@ -15,6 +15,12 @@ DEBUG = environ.Env().bool('DEBUG', default=True)
 
 ALLOWED_HOSTS = ['*']
 
+OLLAMA_URL = environ.Env().str(
+    'OLLAMA_URL',
+    default='http://localhost:11434/api/generate',
+)
+OLLAMA_MODEL = environ.Env().str('OLLAMA_MODEL', default='llama3.2')
+
 
 # Application definition
 

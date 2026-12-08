@@ -6,7 +6,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from accounts.models import AuditLog
-from accounts.permissions import HasOrgPermission
+from accounts.permissions import HasOrgPermission, IsModuleEnabled
 from clinical.access import accessible_patient_ids, current_tenant_id
 from clinical.models import ClinicalOrder, Diagnosis, Encounter, Prescription
 from clinical.serializers import (
@@ -20,7 +20,8 @@ class ClinicalAuditMixin:
     patient_scope = ''
     action_permissions = {}
 
-    permission_classes = [IsAuthenticated, HasOrgPermission]
+    permission_classes = [IsAuthenticated, IsModuleEnabled, HasOrgPermission]
+    required_module = 'clinical'
 
     @property
     def required_permission(self):

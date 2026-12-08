@@ -112,11 +112,11 @@ class Appointment(TenantModel):
             if timezone.is_aware(self.appointment_date)
             else self.appointment_date.date()
         )
-        department_exists = Department.all_objects.select_for_update().filter(
+        department = Department.all_objects.select_for_update().filter(
             pk=self.department_id,
             organization_id=self.organization_id,
-        ).exists()
-        if not department_exists:
+        ).first()
+        if department is None:
             raise ValidationError('The department must belong to this organization.')
         appointments = Appointment.all_objects.filter(
             organization_id=self.organization_id,

@@ -1,6 +1,6 @@
 from rest_framework.permissions import BasePermission
 from core.context import get_current_tenant_id, get_is_ministry_staff
-from accounts.models import Membership, AuditLog
+from accounts.models import Membership
 
 
 class IsModuleEnabled(BasePermission):
@@ -30,7 +30,7 @@ class IsModuleEnabled(BasePermission):
         try:
             org = Organization.objects.get(id=tenant_id)
             enabled_modules = org.enabled_modules or {}
-            return bool(enabled_modules.get(required_module, False))
+            return enabled_modules.get(required_module) is True
         except Organization.DoesNotExist:
             return False
 

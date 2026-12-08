@@ -28,7 +28,7 @@ def create_organization(name, org_type):
             """
             INSERT INTO organization
                 (name, org_type, enabled_modules, is_active, deleted_at, created_at, updated_at)
-            VALUES (%s, %s, '{}'::jsonb, true, NULL, NOW(), NOW())
+            VALUES (%s, %s, '{"clinical": true}'::jsonb, true, NULL, NOW(), NOW())
             """,
             [name, org_type],
         )

@@ -8,7 +8,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from accounts.models import AuditLog
-from accounts.permissions import HasOrgPermission
+from accounts.permissions import HasOrgPermission, IsModuleEnabled
 from core.context import get_current_tenant_id
 from operations.models import (
     Appointment,
@@ -49,9 +49,10 @@ def save_with_validation(serializer, **kwargs):
 
 
 class OperationsViewSetMixin:
-    permission_classes = [IsAuthenticated, HasOrgPermission]
+    permission_classes = [IsAuthenticated, IsModuleEnabled, HasOrgPermission]
     action_permissions = {}
     audit_resource = 'operations'
+    required_module = 'operations'
 
     @property
     def required_permission(self):
