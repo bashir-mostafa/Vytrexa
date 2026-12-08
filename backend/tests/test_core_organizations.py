@@ -7,7 +7,7 @@ from rest_framework.test import APIClient
 
 from accounts.models import Membership, User
 from core.context import set_current_tenant_id, set_current_user_id
-from core.models import Organization
+from core.models import Department, Organization
 
 pytestmark = pytest.mark.django_db
 
@@ -76,6 +76,12 @@ def test_user_can_list_and_switch_between_member_organizations():
             is_active=True,
             is_primary=organization.pk == first.pk,
         )
+    set_rls_tenant(first.pk)
+    Department.objects.create(
+        organization=first,
+        name='Portal Primary Care',
+        code=f'PC-{suffix[:8]}',
+    )
 
     client = APIClient()
     login(client, user, 'portal-password-123')
@@ -87,6 +93,9 @@ def test_user_can_list_and_switch_between_member_organizations():
         'patients': True,
         'clinical': True,
     }
+    departments = client.get('/api/core/departments/')
+    assert departments.status_code == 200
+    assert [item['name'] for item in departments.data] == ['Portal Primary Care']
 
     switched = client.post(
         '/api/auth/switch-org/',

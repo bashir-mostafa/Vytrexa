@@ -93,12 +93,40 @@ export function getApiErrorMessage(error: unknown): string {
     return 'Something went wrong. Please try again.'
   }
 
-  const data = error.response?.data as
-    | { detail?: string; error?: string; non_field_errors?: string[] }
-    | undefined
-  if (data?.detail) return data.detail
-  if (data?.error) return data.error
-  if (data?.non_field_errors?.length) return data.non_field_errors.join(' ')
+  const data: unknown = error.response?.data
+  if (typeof data === 'string' && data.trim()) return data
+  if (data && typeof data === 'object') {
+    const record = data as Record<string, unknown>
+    for (const key of ['detail', 'error', 'non_field_errors']) {
+      const message = firstErrorMessage(record[key])
+      if (message) return message
+    }
+    const fieldMessages = Object.entries(record)
+      .filter(([key]) => key !== 'detail' && key !== 'error')
+      .map(([field, value]) => {
+        const message = firstErrorMessage(value)
+        return message ? `${field.replaceAll('_', ' ')}: ${message}` : ''
+      })
+      .filter(Boolean)
+    if (fieldMessages.length) return fieldMessages.join(' ')
+  }
   if (error.response?.status === 401) return 'Your session has expired. Please sign in again.'
   return 'Unable to complete the request. Check your connection and try again.'
+}
+
+function firstErrorMessage(value: unknown): string | null {
+  if (typeof value === 'string' && value.trim()) return value
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const message = firstErrorMessage(item)
+      if (message) return message
+    }
+  }
+  if (value && typeof value === 'object') {
+    for (const item of Object.values(value as Record<string, unknown>)) {
+      const message = firstErrorMessage(item)
+      if (message) return message
+    }
+  }
+  return null
 }

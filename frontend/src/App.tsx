@@ -5,6 +5,10 @@ import { ProtectedRoute } from './components/ProtectedRoute'
 import { DashboardPage } from './pages/DashboardPage'
 import { LoginPage } from './pages/LoginPage'
 import { ModulePage } from './pages/ModulePage'
+import { PatientsDirectoryPage } from './pages/patients/PatientsDirectoryPage'
+import { PatientProfilePage } from './pages/patients/PatientProfilePage'
+import { EncountersPage } from './pages/clinical/EncountersPage'
+import { EncounterDetailPage } from './pages/clinical/EncounterDetailPage'
 import { useAuth } from './context/AuthContext'
 import { navigationItems } from './config/navigation'
 
@@ -32,7 +36,39 @@ export default function App() {
       <Route element={<ProtectedRoute />}>
         <Route element={<AppShell />}>
           <Route path="/dashboard" element={<DashboardPage />} />
-          {navigationItems.map((item) => (
+          <Route
+            path="/patients"
+            element={
+              <PermissionGuard requiredPermissions={['patients.view']}>
+                <PatientsDirectoryPage />
+              </PermissionGuard>
+            }
+          />
+          <Route
+            path="/patients/:id"
+            element={
+              <PermissionGuard requiredPermissions={['patients.view']}>
+                <PatientProfilePage />
+              </PermissionGuard>
+            }
+          />
+          <Route
+            path="/clinical"
+            element={
+              <PermissionGuard requiredPermissions={['clinical.view']}>
+                <EncountersPage />
+              </PermissionGuard>
+            }
+          />
+          <Route
+            path="/clinical/:id"
+            element={
+              <PermissionGuard requiredPermissions={['clinical.view']}>
+                <EncounterDetailPage />
+              </PermissionGuard>
+            }
+          />
+          {navigationItems.filter((item) => item.path !== '/patients' && item.path !== '/clinical').map((item) => (
             <Route
               key={item.path}
               path={item.path.slice(1)}

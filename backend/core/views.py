@@ -4,7 +4,7 @@ from rest_framework.views import APIView
 
 from accounts.models import Membership
 from core.context import get_current_tenant_id
-from core.models import Organization
+from core.models import Department, Organization
 
 
 class OrganizationListView(APIView):
@@ -45,3 +45,21 @@ class OrganizationListView(APIView):
             'is_primary': membership.is_primary if membership else False,
             'is_active': organization.pk == get_current_tenant_id(),
         }
+
+
+class DepartmentListView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        departments = Department.objects.filter(
+            is_active=True,
+            deleted_at__isnull=True,
+        ).order_by('name')
+        return Response([
+            {
+                'id': department.pk,
+                'name': department.name,
+                'code': department.code,
+            }
+            for department in departments
+        ])

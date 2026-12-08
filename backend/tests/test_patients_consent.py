@@ -191,6 +191,7 @@ def test_patient_link_and_consent_rls_isolation(world):
     )
     assert created.status_code == 201
     assert created.data['organization'] == organization_a.pk
+    assert created.data['patient_summary']['full_name'] == patient.full_name
 
     set_current_tenant_id(organization_b.pk)
     link_b = PatientLink.all_objects.create(

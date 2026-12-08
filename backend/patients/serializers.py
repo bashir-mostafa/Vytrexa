@@ -33,11 +33,14 @@ class MasterPatientSerializer(serializers.ModelSerializer):
 
 
 class PatientLinkSerializer(serializers.ModelSerializer):
+    patient_summary = MasterPatientSerializer(source='patient', read_only=True)
+
     class Meta:
         model = PatientLink
         fields = [
             'id',
             'patient',
+            'patient_summary',
             'organization',
             'local_mrn',
             'is_primary',
