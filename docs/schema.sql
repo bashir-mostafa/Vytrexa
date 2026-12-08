@@ -246,14 +246,17 @@ CREATE TABLE emergency_access_log (
 CREATE TABLE encounter (
   id BIGSERIAL PRIMARY KEY,
   organization_id BIGINT NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
-  patient_id BIGINT NOT NULL REFERENCES patient(id) ON DELETE CASCADE,
+  patient_id BIGINT NOT NULL REFERENCES master_patient(id) ON DELETE RESTRICT,
   department_id BIGINT NOT NULL REFERENCES department(id) ON DELETE CASCADE,
-  provider_id BIGINT NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
-  visit_type VARCHAR(20) NOT NULL CHECK (visit_type IN ('outpatient', 'emergency', 'inpatient')),
-  status VARCHAR(20) NOT NULL CHECK (status IN ('open', 'closed')),
-  clinical_notes TEXT,
-  ai_summary TEXT,
-  visit_date TIMESTAMPTZ NOT NULL,
+  provider_id BIGINT NOT NULL REFERENCES app_user(id) ON DELETE RESTRICT,
+  encounter_type VARCHAR(20) NOT NULL CHECK (encounter_type IN ('outpatient', 'emergency', 'inpatient', 'telehealth')),
+  status VARCHAR(20) NOT NULL DEFAULT 'scheduled'
+    CHECK (status IN ('scheduled', 'in_progress', 'completed', 'cancelled')),
+  chief_complaint TEXT NOT NULL DEFAULT '',
+  vital_signs JSONB NOT NULL DEFAULT '{}',
+  clinical_notes TEXT NOT NULL DEFAULT '',
+  started_at TIMESTAMPTZ,
+  ended_at TIMESTAMPTZ,
   deleted_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
@@ -277,19 +280,29 @@ CREATE TABLE diagnosis (
   id BIGSERIAL PRIMARY KEY,
   organization_id BIGINT NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
   encounter_id BIGINT NOT NULL REFERENCES encounter(id) ON DELETE CASCADE,
+  patient_id BIGINT NOT NULL REFERENCES master_patient(id) ON DELETE RESTRICT,
   icd10_code VARCHAR(20) NOT NULL,
   description VARCHAR(255) NOT NULL,
-  is_primary BOOLEAN NOT NULL DEFAULT false,
+  diagnosis_type VARCHAR(20) NOT NULL DEFAULT 'primary'
+    CHECK (diagnosis_type IN ('primary', 'secondary', 'differential')),
+  recorded_by_id BIGINT NOT NULL REFERENCES app_user(id) ON DELETE RESTRICT,
   deleted_at TIMESTAMPTZ,
-  created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+  created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE prescription (
   id BIGSERIAL PRIMARY KEY,
   organization_id BIGINT NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
   encounter_id BIGINT NOT NULL REFERENCES encounter(id) ON DELETE CASCADE,
-  prescriber_id BIGINT NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
-  status VARCHAR(20) NOT NULL CHECK (status IN ('pending', 'dispensed', 'cancelled')),
+  patient_id BIGINT NOT NULL REFERENCES master_patient(id) ON DELETE RESTRICT,
+  prescribed_by_id BIGINT NOT NULL REFERENCES app_user(id) ON DELETE RESTRICT,
+  medication_name VARCHAR(200) NOT NULL,
+  dosage VARCHAR(100) NOT NULL,
+  frequency VARCHAR(100) NOT NULL,
+  duration_days INT NOT NULL CHECK (duration_days > 0),
+  instructions TEXT NOT NULL DEFAULT '',
+  status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'dispensed', 'cancelled')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
   deleted_at TIMESTAMPTZ,
   updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
@@ -315,6 +328,24 @@ CREATE TABLE lab_order (
   result_value TEXT,
   status VARCHAR(20) NOT NULL CHECK (status IN ('ordered', 'completed', 'cancelled')),
   result_at TIMESTAMPTZ,
+  deleted_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE clinical_order (
+  id BIGSERIAL PRIMARY KEY,
+  organization_id BIGINT NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
+  encounter_id BIGINT NOT NULL REFERENCES encounter(id) ON DELETE CASCADE,
+  patient_id BIGINT NOT NULL REFERENCES master_patient(id) ON DELETE RESTRICT,
+  ordered_by_id BIGINT NOT NULL REFERENCES app_user(id) ON DELETE RESTRICT,
+  order_type VARCHAR(20) NOT NULL CHECK (order_type IN ('lab', 'radiology', 'procedure')),
+  loinc_code VARCHAR(30),
+  test_name VARCHAR(200) NOT NULL,
+  priority VARCHAR(20) NOT NULL DEFAULT 'routine' CHECK (priority IN ('routine', 'urgent', 'stat')),
+  status VARCHAR(20) NOT NULL DEFAULT 'pending'
+    CHECK (status IN ('pending', 'in_progress', 'completed', 'cancelled')),
+  notes TEXT NOT NULL DEFAULT '',
   deleted_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
@@ -460,12 +491,18 @@ CREATE INDEX idx_encounter_department ON encounter(department_id);
 CREATE INDEX idx_encounter_provider ON encounter(provider_id);
 CREATE INDEX idx_vital_sign_encounter ON vital_sign(encounter_id);
 CREATE INDEX idx_diagnosis_encounter ON diagnosis(encounter_id);
+CREATE INDEX idx_diagnosis_patient ON diagnosis(patient_id);
 CREATE INDEX idx_diagnosis_icd10 ON diagnosis(icd10_code);
 CREATE INDEX idx_prescription_encounter ON prescription(encounter_id);
 CREATE INDEX idx_prescription_organization ON prescription(organization_id);
+CREATE INDEX idx_prescription_patient ON prescription(patient_id);
 CREATE INDEX idx_prescription_item_prescription ON prescription_item(prescription_id);
 CREATE INDEX idx_lab_order_encounter ON lab_order(encounter_id);
 CREATE INDEX idx_lab_order_loinc ON lab_order(loinc_code);
+CREATE INDEX idx_clinical_order_organization ON clinical_order(organization_id);
+CREATE INDEX idx_clinical_order_patient ON clinical_order(patient_id);
+CREATE INDEX idx_clinical_order_encounter ON clinical_order(encounter_id);
+CREATE INDEX idx_clinical_order_loinc ON clinical_order(loinc_code);
 CREATE INDEX idx_medication_stock_organization ON medication_stock(organization_id);
 CREATE INDEX idx_medication_stock_expiry ON medication_stock(expiry_date);
 CREATE INDEX idx_dispense_record_organization ON dispense_record(organization_id);
@@ -497,6 +534,7 @@ ALTER TABLE encounter ENABLE ROW LEVEL SECURITY;
 ALTER TABLE vital_sign ENABLE ROW LEVEL SECURITY;
 ALTER TABLE diagnosis ENABLE ROW LEVEL SECURITY;
 ALTER TABLE prescription ENABLE ROW LEVEL SECURITY;
+ALTER TABLE clinical_order ENABLE ROW LEVEL SECURITY;
 ALTER TABLE prescription_item ENABLE ROW LEVEL SECURITY;
 ALTER TABLE lab_order ENABLE ROW LEVEL SECURITY;
 ALTER TABLE medication_stock ENABLE ROW LEVEL SECURITY;
@@ -527,6 +565,7 @@ ALTER TABLE encounter FORCE ROW LEVEL SECURITY;
 ALTER TABLE vital_sign FORCE ROW LEVEL SECURITY;
 ALTER TABLE diagnosis FORCE ROW LEVEL SECURITY;
 ALTER TABLE prescription FORCE ROW LEVEL SECURITY;
+ALTER TABLE clinical_order FORCE ROW LEVEL SECURITY;
 ALTER TABLE prescription_item FORCE ROW LEVEL SECURITY;
 ALTER TABLE lab_order FORCE ROW LEVEL SECURITY;
 ALTER TABLE medication_stock FORCE ROW LEVEL SECURITY;
@@ -574,6 +613,35 @@ CREATE POLICY policy_patient_update ON patient FOR UPDATE
 CREATE POLICY policy_encounter_select ON encounter FOR SELECT
   USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
+CREATE POLICY policy_encounter_patient_access ON encounter FOR SELECT
+  USING (
+    EXISTS (
+      SELECT 1 FROM patient_link
+      WHERE patient_link.patient_id = encounter.patient_id
+        AND patient_link.organization_id =
+          (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+        AND patient_link.deleted_at IS NULL
+    )
+    OR EXISTS (
+      SELECT 1 FROM consent
+      WHERE consent.patient_id = encounter.patient_id
+        AND consent.granted_to_org_id =
+          (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+        AND consent.status = 'active'
+        AND consent.revoked_at IS NULL
+        AND (consent.expires_at IS NULL OR consent.expires_at > CURRENT_TIMESTAMP)
+        AND (consent.scope->'all' = 'true'::jsonb OR consent.scope->'encounters' = 'true'::jsonb)
+    )
+    OR EXISTS (
+      SELECT 1 FROM emergency_access
+      WHERE emergency_access.patient_id = encounter.patient_id
+        AND emergency_access.organization_id =
+          (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+        AND emergency_access.revoked_at IS NULL
+        AND emergency_access.expires_at > CURRENT_TIMESTAMP
+    )
+  );
+
 CREATE POLICY policy_encounter_insert ON encounter FOR INSERT
   WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
@@ -594,6 +662,35 @@ CREATE POLICY policy_vital_sign_update ON vital_sign FOR UPDATE
 CREATE POLICY policy_diagnosis_select ON diagnosis FOR SELECT
   USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
+CREATE POLICY policy_diagnosis_patient_access ON diagnosis FOR SELECT
+  USING (
+    EXISTS (
+      SELECT 1 FROM patient_link
+      WHERE patient_link.patient_id = diagnosis.patient_id
+        AND patient_link.organization_id =
+          (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+        AND patient_link.deleted_at IS NULL
+    )
+    OR EXISTS (
+      SELECT 1 FROM consent
+      WHERE consent.patient_id = diagnosis.patient_id
+        AND consent.granted_to_org_id =
+          (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+        AND consent.status = 'active'
+        AND consent.revoked_at IS NULL
+        AND (consent.expires_at IS NULL OR consent.expires_at > CURRENT_TIMESTAMP)
+        AND (consent.scope->'all' = 'true'::jsonb OR consent.scope->'diagnoses' = 'true'::jsonb)
+    )
+    OR EXISTS (
+      SELECT 1 FROM emergency_access
+      WHERE emergency_access.patient_id = diagnosis.patient_id
+        AND emergency_access.organization_id =
+          (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+        AND emergency_access.revoked_at IS NULL
+        AND emergency_access.expires_at > CURRENT_TIMESTAMP
+    )
+  );
+
 CREATE POLICY policy_diagnosis_insert ON diagnosis FOR INSERT
   WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
@@ -603,6 +700,35 @@ CREATE POLICY policy_diagnosis_update ON diagnosis FOR UPDATE
 
 CREATE POLICY policy_prescription_select ON prescription FOR SELECT
   USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
+
+CREATE POLICY policy_prescription_patient_access ON prescription FOR SELECT
+  USING (
+    EXISTS (
+      SELECT 1 FROM patient_link
+      WHERE patient_link.patient_id = prescription.patient_id
+        AND patient_link.organization_id =
+          (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+        AND patient_link.deleted_at IS NULL
+    )
+    OR EXISTS (
+      SELECT 1 FROM consent
+      WHERE consent.patient_id = prescription.patient_id
+        AND consent.granted_to_org_id =
+          (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+        AND consent.status = 'active'
+        AND consent.revoked_at IS NULL
+        AND (consent.expires_at IS NULL OR consent.expires_at > CURRENT_TIMESTAMP)
+        AND (consent.scope->'all' = 'true'::jsonb OR consent.scope->'prescriptions' = 'true'::jsonb)
+    )
+    OR EXISTS (
+      SELECT 1 FROM emergency_access
+      WHERE emergency_access.patient_id = prescription.patient_id
+        AND emergency_access.organization_id =
+          (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+        AND emergency_access.revoked_at IS NULL
+        AND emergency_access.expires_at > CURRENT_TIMESTAMP
+    )
+  );
 
 CREATE POLICY policy_prescription_insert ON prescription FOR INSERT
   WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
@@ -630,6 +756,43 @@ CREATE POLICY policy_lab_order_insert ON lab_order FOR INSERT
 CREATE POLICY policy_lab_order_update ON lab_order FOR UPDATE
   USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)))
   WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
+
+CREATE POLICY policy_clinical_order_select ON clinical_order FOR SELECT
+  USING (
+    organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+    OR EXISTS (
+      SELECT 1 FROM patient_link
+      WHERE patient_link.patient_id = clinical_order.patient_id
+        AND patient_link.organization_id =
+          (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+        AND patient_link.deleted_at IS NULL
+    )
+    OR EXISTS (
+      SELECT 1 FROM consent
+      WHERE consent.patient_id = clinical_order.patient_id
+        AND consent.granted_to_org_id =
+          (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+        AND consent.status = 'active'
+        AND consent.revoked_at IS NULL
+        AND (consent.expires_at IS NULL OR consent.expires_at > CURRENT_TIMESTAMP)
+        AND (consent.scope->'all' = 'true'::jsonb OR consent.scope->'clinical_orders' = 'true'::jsonb)
+    )
+    OR EXISTS (
+      SELECT 1 FROM emergency_access
+      WHERE emergency_access.patient_id = clinical_order.patient_id
+        AND emergency_access.organization_id =
+          (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+        AND emergency_access.revoked_at IS NULL
+        AND emergency_access.expires_at > CURRENT_TIMESTAMP
+    )
+  );
+CREATE POLICY policy_clinical_order_insert ON clinical_order FOR INSERT
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
+CREATE POLICY policy_clinical_order_update ON clinical_order FOR UPDATE
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)))
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
+CREATE POLICY policy_clinical_order_delete ON clinical_order FOR DELETE
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 CREATE POLICY policy_medication_stock_select ON medication_stock FOR SELECT
   USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
@@ -860,6 +1023,7 @@ GRANT INSERT, UPDATE, DELETE ON diagnosis TO vytrexa_app;
 GRANT INSERT, UPDATE, DELETE ON prescription TO vytrexa_app;
 GRANT INSERT, UPDATE, DELETE ON prescription_item TO vytrexa_app;
 GRANT INSERT, UPDATE, DELETE ON lab_order TO vytrexa_app;
+GRANT INSERT, UPDATE, DELETE ON clinical_order TO vytrexa_app;
 GRANT INSERT, UPDATE, DELETE ON medication_stock TO vytrexa_app;
 GRANT INSERT, UPDATE, DELETE ON dispense_record TO vytrexa_app;
 GRANT INSERT, UPDATE, DELETE ON appointment TO vytrexa_app;
