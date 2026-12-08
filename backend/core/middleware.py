@@ -9,8 +9,9 @@ logger = logging.getLogger(__name__)
 class TenantContextMiddleware(MiddlewareMixin):
     """
     Middleware that extracts tenant_id, user_id, and is_ministry_staff
-    from JWT Bearer token, custom request headers, or session, and sets
-    the contextvars (which automatically sync with PostgreSQL session variables).
+    from the verified JWT Bearer token and extracts tenant/user context from
+    request headers or session as a fallback. Ministry privileges are never
+    accepted from caller-controlled headers.
     """
 
     def process_request(self, request):
@@ -46,10 +47,6 @@ class TenantContextMiddleware(MiddlewareMixin):
                     user_id = int(header_user)
                 except ValueError:
                     pass
-
-        if not is_ministry_staff:
-            header_ministry = request.headers.get('X-Is-Ministry-Staff', 'false')
-            is_ministry_staff = header_ministry.lower() == 'true'
 
         # 3. Fall back to session if still not set
         if tenant_id is None:

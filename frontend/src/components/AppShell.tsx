@@ -1,0 +1,169 @@
+import {
+  Activity,
+  ChevronLeft,
+  HeartPulse,
+  LogOut,
+  Menu,
+  X,
+} from 'lucide-react'
+import { useState } from 'react'
+import { NavLink, Outlet } from 'react-router-dom'
+import { navigationItems, isNavigationItemAvailable } from '../config/navigation'
+import { useAuth } from '../context/AuthContext'
+import { OrganizationSwitcher } from './OrganizationSwitcher'
+
+export function AppShell() {
+  const auth = useAuth()
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const visibleItems = navigationItems.filter((item) =>
+    isNavigationItemAvailable(item, auth),
+  )
+  const permissionsCount = Object.values(auth.permissions).filter(Boolean).length
+  const roleLabel = auth.is_ministry_staff
+    ? 'Ministry staff'
+    : auth.roles[0] ?? (permissionsCount > 0 ? 'Facility member' : 'Limited access')
+
+  return (
+    <div className="portal-surface min-h-screen">
+      {mobileMenuOpen && (
+        <button
+          type="button"
+          className="fixed inset-0 z-30 bg-slate-950/40 lg:hidden"
+          aria-label="Close navigation"
+          onClick={() => setMobileMenuOpen(false)}
+        />
+      )}
+
+      <aside
+        className={`fixed inset-y-0 start-0 z-40 flex w-[17rem] flex-col border-e border-slate-200 bg-white transition-transform duration-200 lg:translate-x-0 ${
+          mobileMenuOpen ? 'translate-x-0' : '-translate-x-full rtl:translate-x-full'
+        }`}
+      >
+        <div className="flex h-[4.5rem] items-center justify-between border-b border-slate-100 px-5">
+          <NavLink
+            to="/dashboard"
+            className="flex items-center gap-3"
+            onClick={() => setMobileMenuOpen(false)}
+          >
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-700 text-white shadow-sm shadow-teal-900/20">
+              <HeartPulse size={22} aria-hidden="true" />
+            </span>
+            <span>
+              <span className="block text-lg font-bold tracking-tight text-slate-900">Vytrexa</span>
+              <span className="block text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-400">Care workspace</span>
+            </span>
+          </NavLink>
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(false)}
+            className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 lg:hidden"
+            aria-label="Close menu"
+          >
+            <X size={19} />
+          </button>
+        </div>
+
+        <div className="px-4 pt-6">
+          <p className="px-3 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">Workspace</p>
+          <NavLink
+            to="/dashboard"
+            onClick={() => setMobileMenuOpen(false)}
+            className={({ isActive }) =>
+              `mt-2 flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold transition ${
+                isActive
+                  ? 'bg-teal-50 text-teal-800'
+                  : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+              }`
+            }
+          >
+            <Activity size={18} aria-hidden="true" />
+            Dashboard
+          </NavLink>
+        </div>
+
+        <nav className="mt-7 flex-1 overflow-y-auto px-4" aria-label="Main navigation">
+          <p className="px-3 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">Clinical & operations</p>
+          <div className="mt-2 space-y-1">
+            {visibleItems.map((item) => {
+              const Icon = item.icon
+              return (
+                <NavLink
+                  key={item.id}
+                  to={item.path}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={({ isActive }) =>
+                    `flex items-center gap-3 rounded-xl px-3 py-3 text-[13px] font-medium transition ${
+                      isActive
+                        ? 'bg-teal-50 font-semibold text-teal-800'
+                        : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                    }`
+                  }
+                >
+                  <Icon size={18} className="shrink-0" aria-hidden="true" />
+                  <span className="truncate">{item.title}</span>
+                  <ChevronLeft className="ms-auto rotate-180 text-slate-300" size={14} aria-hidden="true" />
+                </NavLink>
+              )
+            })}
+            {visibleItems.length === 0 && (
+              <p className="px-3 py-4 text-xs leading-5 text-slate-400">
+                No clinical modules are enabled for this role in the active organization.
+              </p>
+            )}
+          </div>
+        </nav>
+
+        <div className="border-t border-slate-100 p-4">
+          <div className="rounded-xl bg-slate-50 p-3">
+            <div className="flex items-center gap-2">
+              <span className="h-2 w-2 rounded-full bg-emerald-500" />
+              <span className="text-xs font-semibold text-slate-700">Secure session</span>
+            </div>
+            <p className="mt-1 text-[11px] leading-4 text-slate-500">
+              Your workspace is scoped to the selected organization.
+            </p>
+          </div>
+        </div>
+      </aside>
+
+      <div className="min-h-screen lg:ps-[17rem]">
+        <header className="sticky top-0 z-20 flex min-h-[4.5rem] items-center justify-between gap-3 border-b border-slate-200/80 bg-white/90 px-4 backdrop-blur-md sm:px-7">
+          <div className="flex min-w-0 items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 lg:hidden"
+              aria-label="Open navigation"
+            >
+              <Menu size={20} />
+            </button>
+            <OrganizationSwitcher />
+          </div>
+
+          <div className="flex shrink-0 items-center gap-3">
+            <div className="hidden text-end sm:block">
+              <p className="max-w-40 truncate text-sm font-semibold text-slate-800">{auth.user?.full_name}</p>
+              <p className="text-[11px] text-slate-500">{roleLabel}</p>
+            </div>
+            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-200 text-sm font-bold text-slate-700" aria-hidden="true">
+              {auth.user?.full_name?.slice(0, 1).toUpperCase() ?? 'U'}
+            </div>
+            <button
+              type="button"
+              onClick={auth.logout}
+              className="rounded-xl border border-slate-200 p-2.5 text-slate-500 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
+              title="Sign out"
+              aria-label="Sign out"
+            >
+              <LogOut size={17} />
+            </button>
+          </div>
+        </header>
+
+        <main className="mx-auto w-full max-w-[1500px] px-4 py-7 sm:px-7 sm:py-9 lg:px-10">
+          <Outlet />
+        </main>
+      </div>
+    </div>
+  )
+}

@@ -104,14 +104,24 @@ def switch_org_view(request):
         deleted_at__isnull=True,
     ).select_related('organization').first()
     
-    if not membership:
+    is_ministry_staff = (
+        get_is_ministry_staff()
+        or user.is_ministry_staff
+        or user.is_superuser
+    )
+    if not membership and not is_ministry_staff:
         return Response(
             {'error': 'User is not a member of this organization'},
             status=status.HTTP_403_FORBIDDEN
         )
     
     refresh = RefreshToken.for_user(user)
-    add_auth_context_claims(refresh, user, membership)
+    add_auth_context_claims(
+        refresh,
+        user,
+        membership,
+        organization_id=new_org_id,
+    )
     access = refresh.access_token
 
     with transaction.atomic():
@@ -134,7 +144,7 @@ def switch_org_view(request):
         'refresh': str(refresh),
         'active_organization': {
             'id': new_org_id,
-            'name': membership.organization.name
+            'name': organization.name
         }
     })
 

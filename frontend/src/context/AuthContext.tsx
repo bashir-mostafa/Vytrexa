@@ -1,0 +1,193 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react'
+import { apiClient } from '../api/client'
+import { clearTokens, getTokens, setTokens } from '../api/tokenStore'
+import type {
+  AuthState,
+  AuthTokens,
+  MeResponse,
+  OrganizationInfo,
+} from '../types/auth'
+
+interface LoginCredentials {
+  email: string
+  password: string
+}
+
+interface AuthContextValue extends AuthState {
+  isLoading: boolean
+  isAuthenticated: boolean
+  activeOrganization: OrganizationInfo | null
+  login: (credentials: LoginCredentials) => Promise<void>
+  logout: () => void
+  switchOrganization: (organizationId: number) => Promise<void>
+  hasPermission: (required: string | string[]) => boolean
+}
+
+const emptyAuthState: AuthState = {
+  accessToken: null,
+  refreshToken: null,
+  user: null,
+  active_organization_id: null,
+  membership_id: null,
+  is_ministry_staff: false,
+  roles: [],
+  permissions: {},
+  organizations: [],
+}
+
+const AuthContext = createContext<AuthContextValue | undefined>(undefined)
+
+async function fetchAuthProfile(): Promise<{
+  profile: MeResponse
+  organizations: OrganizationInfo[]
+}> {
+  const [profileResponse, organizationsResponse] = await Promise.all([
+    apiClient.post<MeResponse>('/api/auth/me/'),
+    apiClient.get<OrganizationInfo[]>('/api/core/organizations/'),
+  ])
+  return {
+    profile: profileResponse.data,
+    organizations: organizationsResponse.data,
+  }
+}
+
+function stateFromProfile(
+  profile: MeResponse,
+  organizations: OrganizationInfo[],
+): AuthState {
+  const tokens = getTokens()
+  return {
+    accessToken: tokens.access ?? null,
+    refreshToken: tokens.refresh ?? null,
+    user: profile.user,
+    active_organization_id: profile.active_organization_id,
+    membership_id: profile.membership_id,
+    is_ministry_staff: profile.is_ministry_staff,
+    roles: profile.roles,
+    permissions: profile.permissions,
+    organizations,
+  }
+}
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [auth, setAuth] = useState<AuthState>(emptyAuthState)
+  const [isLoading, setIsLoading] = useState(true)
+
+  const hydrate = useCallback(async () => {
+    const { profile, organizations } = await fetchAuthProfile()
+    const nextAuth = stateFromProfile(profile, organizations)
+    setAuth(nextAuth)
+    return nextAuth
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    const tokens = getTokens()
+
+    if (!tokens.access || !tokens.refresh) {
+      clearTokens()
+      setIsLoading(false)
+      return () => {
+        active = false
+      }
+    }
+
+    hydrate()
+      .catch(() => {
+        clearTokens()
+        if (active) setAuth(emptyAuthState)
+      })
+      .finally(() => {
+        if (active) setIsLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [hydrate])
+
+  const login = useCallback(async (credentials: LoginCredentials) => {
+    const response = await apiClient.post<AuthTokens>('/api/auth/login/', credentials)
+    setTokens(response.data)
+    try {
+      await hydrate()
+    } catch (error) {
+      clearTokens()
+      setAuth(emptyAuthState)
+      throw error
+    }
+  }, [hydrate])
+
+  const logout = useCallback(() => {
+    clearTokens()
+    setAuth(emptyAuthState)
+  }, [])
+
+  const switchOrganization = useCallback(async (organizationId: number) => {
+    const response = await apiClient.post<AuthTokens & {
+      active_organization: { id: number; name: string }
+    }>('/api/auth/switch-org/', { organization_id: organizationId })
+
+    setTokens(response.data)
+    setAuth((previous) => ({
+      ...previous,
+      accessToken: response.data.access,
+      refreshToken: response.data.refresh,
+      active_organization_id: response.data.active_organization.id,
+      membership_id:
+        previous.organizations.find((item) => item.id === organizationId)?.membership_id ?? null,
+      roles: [],
+      permissions: {},
+    }))
+    await hydrate()
+  }, [hydrate])
+
+  const hasPermission = useCallback(
+    (required: string | string[]) => {
+      if (!auth.user) return false
+      if (auth.is_ministry_staff) return true
+      const permissions = Array.isArray(required) ? required : [required]
+      return permissions.some((permission) => auth.permissions[permission] === true)
+    },
+    [auth.is_ministry_staff, auth.permissions, auth.user],
+  )
+
+  const activeOrganization = useMemo(
+    () =>
+      auth.organizations.find((organization) => organization.id === auth.active_organization_id) ??
+      null,
+    [auth.active_organization_id, auth.organizations],
+  )
+
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      ...auth,
+      isLoading,
+      isAuthenticated: auth.user !== null,
+      activeOrganization,
+      login,
+      logout,
+      switchOrganization,
+      hasPermission,
+    }),
+    [activeOrganization, auth, hasPermission, isLoading, login, logout, switchOrganization],
+  )
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+}
+
+export function useAuth(): AuthContextValue {
+  const context = useContext(AuthContext)
+  if (!context) {
+    throw new Error('useAuth must be used within AuthProvider')
+  }
+  return context
+}

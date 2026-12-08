@@ -574,6 +574,7 @@ CREATE INDEX idx_bed_admission_patient ON bed_admission(patient_id);
 -- ==========================================================
 
 -- Enable RLS on all tenant-scoped tables
+ALTER TABLE organization ENABLE ROW LEVEL SECURITY;
 ALTER TABLE department ENABLE ROW LEVEL SECURITY;
 ALTER TABLE patient ENABLE ROW LEVEL SECURITY;
 ALTER TABLE encounter ENABLE ROW LEVEL SECURITY;
@@ -607,6 +608,7 @@ ALTER TABLE membership_group ENABLE ROW LEVEL SECURITY;
 ALTER TABLE permission_group ENABLE ROW LEVEL SECURITY;
 
 -- Force RLS to prevent privilege escalation
+ALTER TABLE organization FORCE ROW LEVEL SECURITY;
 ALTER TABLE department FORCE ROW LEVEL SECURITY;
 ALTER TABLE patient FORCE ROW LEVEL SECURITY;
 ALTER TABLE encounter FORCE ROW LEVEL SECURITY;
@@ -640,6 +642,30 @@ ALTER TABLE membership_group FORCE ROW LEVEL SECURITY;
 ALTER TABLE permission_group FORCE ROW LEVEL SECURITY;
 
 -- RLS Policies: SELECT, INSERT, UPDATE by organization_id
+CREATE POLICY policy_organization_select ON organization FOR SELECT
+  USING (id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
+
+CREATE POLICY policy_organization_context_select ON organization FOR SELECT
+  USING (
+    id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+    OR EXISTS (
+      SELECT 1 FROM app_user
+      WHERE app_user.id =
+        (SELECT COALESCE(NULLIF(current_setting('custom.app.current_user_id', true), '')::bigint, -1))
+        AND app_user.is_ministry_staff = true
+        AND app_user.is_active = true
+        AND app_user.deleted_at IS NULL
+    )
+    OR EXISTS (
+      SELECT 1 FROM membership
+      WHERE membership.organization_id = organization.id
+        AND membership.user_id =
+          (SELECT COALESCE(NULLIF(current_setting('custom.app.current_user_id', true), '')::bigint, -1))
+        AND membership.is_active = true
+        AND membership.deleted_at IS NULL
+    )
+  );
+
 CREATE POLICY policy_department_select ON department FOR SELECT
   USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
@@ -1369,6 +1395,17 @@ CREATE POLICY policy_emergency_access_log_update ON emergency_access_log FOR UPD
 -- RBAC Tables RLS Policies
 CREATE POLICY policy_membership_select ON membership FOR SELECT
   USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
+
+-- Allow authenticated users to discover their own active organization memberships.
+CREATE POLICY policy_membership_self_select ON membership FOR SELECT
+  USING (
+    user_id = (
+      SELECT COALESCE(
+        NULLIF(current_setting('custom.app.current_user_id', true), '')::bigint,
+        -1
+      )
+    )
+  );
 
 CREATE POLICY policy_membership_insert ON membership FOR INSERT
   WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));

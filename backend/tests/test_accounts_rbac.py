@@ -780,10 +780,11 @@ class TestTenantContextMiddleware:
         self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {access_token}')
         
         # Call /me/ which should work with middleware context
-        response = self.client.post('/api/auth/me/')
+        response = self.client.post('/api/auth/me/', HTTP_X_IS_MINISTRY_STAFF='true')
         
         assert response.status_code == 200
         assert response.data['active_organization_id'] == org_id
+        assert response.data['is_ministry_staff'] is False
 
 
 class TestMinistryStaff:

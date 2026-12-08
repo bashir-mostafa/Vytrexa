@@ -95,8 +95,13 @@ def get_active_membership(user, organization_id=None):
     return memberships.first()
 
 
-def add_auth_context_claims(token, user, membership=None):
-    active_org_id = membership.organization_id if membership else user.organization_id
+def add_auth_context_claims(token, user, membership=None, organization_id=None):
+    if organization_id is not None:
+        active_org_id = organization_id
+    elif membership:
+        active_org_id = membership.organization_id
+    else:
+        active_org_id = user.organization_id
     roles = []
     permissions = {}
     if membership:
@@ -140,7 +145,11 @@ class MeSerializer(serializers.Serializer):
 
     def get_active_organization_id(self, obj):
         membership = self._active_membership(obj)
-        return membership.organization_id if membership else obj.organization_id
+        if membership:
+            return membership.organization_id
+        if self.get_is_ministry_staff(obj):
+            return self.context.get('active_organization_id')
+        return obj.organization_id
 
     def get_is_ministry_staff(self, obj):
         return bool(
