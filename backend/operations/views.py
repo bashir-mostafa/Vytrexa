@@ -154,14 +154,36 @@ class AppointmentViewSet(OperationsViewSetMixin, viewsets.ModelViewSet):
             metadata={'queue_number': instance.queue_number},
         )
 
+    @transaction.atomic
+    def perform_update(self, serializer):
+        appointment = serializer.instance
+        if appointment.status in ('completed', 'cancelled'):
+            raise ValidationError('Completed or cancelled appointments cannot be changed.')
+        save_with_validation(serializer)
+        self.audit('UPDATE', appointment)
 
-class InvoiceViewSet(OperationsViewSetMixin, mixins.ListModelMixin, mixins.CreateModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        if instance.status not in ('scheduled', 'cancelled'):
+            raise ValidationError('Only scheduled or cancelled appointments can be removed.')
+        super().perform_destroy(instance)
+
+
+class InvoiceViewSet(
+    OperationsViewSetMixin,
+    mixins.ListModelMixin,
+    mixins.CreateModelMixin,
+    mixins.RetrieveModelMixin,
+    mixins.DestroyModelMixin,
+    viewsets.GenericViewSet,
+):
     serializer_class = InvoiceSerializer
     audit_resource = 'invoice'
     action_permissions = {
         'list': 'operations.billing.view',
         'retrieve': 'operations.billing.view',
         'create': 'operations.billing.manage',
+        'destroy': 'operations.billing.manage',
     }
 
     def get_queryset(self):
@@ -181,11 +203,23 @@ class InvoiceViewSet(OperationsViewSetMixin, mixins.ListModelMixin, mixins.Creat
         )
         self.audit('CREATE', instance)
 
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        invoice = Invoice.all_objects.select_for_update().get(pk=instance.pk)
+        if invoice.status != 'unpaid' or Payment.all_objects.filter(
+            invoice_id=invoice.pk,
+            deleted_at__isnull=True,
+        ).exists():
+            raise ValidationError('Only unpaid invoices without payments can be voided.')
+        super().perform_destroy(invoice)
+
 
 class InvoiceItemViewSet(
     OperationsViewSetMixin,
     mixins.ListModelMixin,
     mixins.CreateModelMixin,
+    mixins.UpdateModelMixin,
+    mixins.DestroyModelMixin,
     viewsets.GenericViewSet,
 ):
     serializer_class = InvoiceItemSerializer
@@ -193,6 +227,9 @@ class InvoiceItemViewSet(
     action_permissions = {
         'list': 'operations.billing.view',
         'create': 'operations.billing.manage',
+        'update': 'operations.billing.manage',
+        'partial_update': 'operations.billing.manage',
+        'destroy': 'operations.billing.manage',
     }
 
     def get_queryset(self):
@@ -215,6 +252,34 @@ class InvoiceItemViewSet(
             instance,
             metadata={'invoice_id': instance.invoice_id, 'total_price': str(instance.total_price)},
         )
+
+    @transaction.atomic
+    def perform_update(self, serializer):
+        item = serializer.instance
+        invoice = Invoice.all_objects.select_for_update().get(pk=item.invoice_id)
+        if invoice.status != 'unpaid' or Payment.all_objects.filter(
+            invoice_id=invoice.pk,
+            deleted_at__isnull=True,
+        ).exists():
+            raise ValidationError('Only items on unpaid invoices can be changed.')
+        new_invoice = serializer.validated_data.get('invoice', invoice)
+        if new_invoice.pk != invoice.pk:
+            raise ValidationError({'invoice': 'An invoice item cannot be moved to another invoice.'})
+        instance = save_with_validation(serializer)
+        self.audit('UPDATE', instance, metadata={'invoice_id': invoice.pk})
+
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        invoice = Invoice.all_objects.select_for_update().get(pk=instance.invoice_id)
+        if invoice.status != 'unpaid' or Payment.all_objects.filter(
+            invoice_id=invoice.pk,
+            deleted_at__isnull=True,
+        ).exists():
+            raise ValidationError('Only items on unpaid invoices without payments can be removed.')
+        instance.deleted_at = timezone.now()
+        instance.save(update_fields=['deleted_at', 'updated_at'])
+        invoice.recalculate_totals()
+        self.audit('DELETE', instance, metadata={'invoice_id': invoice.pk})
 
 
 class PaymentViewSet(
@@ -286,6 +351,12 @@ class WardViewSet(OperationsViewSetMixin, viewsets.ModelViewSet):
         )
         self.audit('CREATE', instance)
 
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        if Bed.all_objects.filter(ward_id=instance.pk, deleted_at__isnull=True).exists():
+            raise ValidationError('A ward can only be removed after all its beds have been removed.')
+        super().perform_destroy(instance)
+
 
 class BedViewSet(OperationsViewSetMixin, viewsets.ModelViewSet):
     serializer_class = BedSerializer
@@ -315,6 +386,16 @@ class BedViewSet(OperationsViewSetMixin, viewsets.ModelViewSet):
             organization_id=current_tenant_id(self.request),
         )
         self.audit('CREATE', instance)
+
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        if instance.status == 'occupied' or BedAdmission.all_objects.filter(
+            bed_id=instance.pk,
+            discharged_at__isnull=True,
+            deleted_at__isnull=True,
+        ).exists():
+            raise ValidationError('An occupied bed with an active admission cannot be removed.')
+        super().perform_destroy(instance)
 
 
 class BedAdmissionViewSet(

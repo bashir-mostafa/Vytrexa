@@ -4,6 +4,7 @@ from accounts.views import (
     CustomTokenObtainPairView,
     CustomTokenRefreshView,
     me_view,
+    change_password_view,
     switch_org_view,
     UserViewSet,
     ProfessionalLicenseViewSet,
@@ -26,6 +27,7 @@ urlpatterns = [
     path('login/', CustomTokenObtainPairView.as_view(), name='token_obtain_pair'),
     path('refresh/', CustomTokenRefreshView.as_view(), name='token_refresh'),
     path('me/', me_view, name='me'),
+    path('change-password/', change_password_view, name='change_password'),
     path('switch-org/', switch_org_view, name='switch_org'),
     
     # API endpoints

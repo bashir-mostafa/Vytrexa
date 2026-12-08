@@ -11,19 +11,13 @@ class UserManager(BaseUserManager):
     @staticmethod
     def _map_admin_flags(extra_fields):
         is_staff = extra_fields.pop('is_staff', None)
-        is_superuser = extra_fields.pop('is_superuser', None)
-        requested_flags = [
-            flag for flag in (is_staff, is_superuser) if flag is not None
-        ]
-        if requested_flags and any(flag != requested_flags[0] for flag in requested_flags):
-            raise ValueError('is_staff and is_superuser must have the same value')
-
-        if requested_flags:
-            requested_value = requested_flags[0]
-            ministry_staff = extra_fields.get('is_ministry_staff')
-            if ministry_staff is not None and ministry_staff != requested_value:
-                raise ValueError('is_ministry_staff must match the admin flags')
-            extra_fields['is_ministry_staff'] = requested_value
+        ministry_staff = extra_fields.get('is_ministry_staff')
+        if is_staff is not None:
+            if ministry_staff is not None and ministry_staff != is_staff:
+                raise ValueError('is_staff and is_ministry_staff must have the same value')
+            extra_fields['is_ministry_staff'] = is_staff
+        if extra_fields.get('is_superuser', False) and not extra_fields.get('is_ministry_staff', False):
+            raise ValueError('Superusers must also be ministry staff.')
     
     def create_user(self, email, username, password=None, **extra_fields):
         if not email:
@@ -65,6 +59,7 @@ class User(AbstractBaseUser):
     email = models.EmailField(max_length=255, unique=True)
     full_name = models.CharField(max_length=255)
     is_ministry_staff = models.BooleanField(default=False)
+    is_superuser = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)
     deleted_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -112,11 +107,6 @@ class User(AbstractBaseUser):
         """Required by Django admin."""
         return self.is_ministry_staff
     
-    @property
-    def is_superuser(self):
-        """Required by Django admin for superuser checks."""
-        return self.is_ministry_staff
-    
     def has_perm(self, perm, obj=None):
         """Check if user has a specific permission via RBAC system."""
         # Use the RBAC system for permission checks
@@ -134,11 +124,11 @@ class User(AbstractBaseUser):
             if membership:
                 effective_perms = membership.get_effective_permissions()
                 return bool(effective_perms.get(perm, False))
-        return self.is_ministry_staff
+        return self.is_superuser
     
     def has_module_perms(self, app_label):
         """Check if user has permissions in a module."""
-        return self.is_ministry_staff
+        return self.is_superuser
     
     def get_active_memberships(self):
         """Get active memberships for this user."""

@@ -21,7 +21,7 @@ export function PageHeader({
         {backTo && (
           <Link to={backTo} className="mb-3 inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-teal-800">
             <ArrowLeft size={16} aria-hidden="true" />
-            Back
+            رجوع
           </Link>
         )}
         <p className="text-xs font-bold uppercase tracking-[0.18em] text-teal-700">{eyebrow}</p>
@@ -74,24 +74,62 @@ export function Modal({
   maxWidth?: string
 }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/45 p-0 backdrop-blur-[2px] sm:items-center sm:p-5" role="presentation" onMouseDown={(event) => {
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/45 p-3 backdrop-blur-[2px] sm:items-center sm:p-5" role="presentation" onMouseDown={(event) => {
       if (event.target === event.currentTarget) onClose()
     }}>
       <section
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`max-h-[92vh] w-full overflow-y-auto rounded-t-3xl bg-white shadow-2xl sm:rounded-2xl ${maxWidth}`}
+        className={`max-h-[90vh] w-full overflow-y-auto rounded-2xl bg-white shadow-2xl ${maxWidth}`}
       >
-        <header className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-white px-5 py-4 sm:px-6">
+        <header className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-white px-4 py-4 sm:px-6">
           <h2 className="text-lg font-semibold text-slate-900">{title}</h2>
-          <button type="button" onClick={onClose} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Close dialog">
+          <button type="button" onClick={onClose} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="إغلاق النافذة">
             <X size={19} />
           </button>
         </header>
-        <div className="p-5 sm:p-6">{children}</div>
+        <div className="p-4 sm:p-6">{children}</div>
       </section>
     </div>
+  )
+}
+
+export function ConfirmationDialog({
+  title = 'تأكيد الحذف / الإلغاء',
+  message,
+  confirmLabel = 'تأكيد',
+  disabled = false,
+  error,
+  onClose,
+  onConfirm,
+}: {
+  title?: string
+  message: string
+  confirmLabel?: string
+  disabled?: boolean
+  error?: ReactNode
+  onClose: () => void
+  onConfirm: () => void
+}) {
+  return (
+    <Modal title={title} onClose={onClose} maxWidth="max-w-lg">
+      <div className="space-y-5">
+        <p className="text-sm leading-6 text-slate-600">{message}</p>
+        {error && <ErrorAlert>{error}</ErrorAlert>}
+        <div className="flex flex-wrap justify-end gap-2">
+          <SecondaryButton disabled={disabled} onClick={onClose}>تراجع</SecondaryButton>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={onConfirm}
+            className="inline-flex min-h-10 items-center justify-center rounded-xl bg-rose-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-rose-800 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {confirmLabel}
+          </button>
+        </div>
+      </div>
+    </Modal>
   )
 }
 
@@ -161,7 +199,7 @@ export function SuccessAlert({ children }: { children: ReactNode }) {
   )
 }
 
-export function LoadingState({ label = 'Loading secure records…' }: { label?: string }) {
+export function LoadingState({ label = 'جارٍ تحميل السجلات الآمنة…' }: { label?: string }) {
   return (
     <div className="flex items-center justify-center gap-3 rounded-2xl border border-slate-200 bg-white p-10 text-sm text-slate-500">
       <span className="h-5 w-5 animate-spin rounded-full border-2 border-teal-700 border-t-transparent" />
@@ -208,8 +246,73 @@ const statusStyles: Record<string, string> = {
   stat: 'bg-rose-50 text-rose-700',
 }
 
+const statusLabels: Record<string, string> = {
+  active: 'نشط',
+  inactive: 'غير نشط',
+  in_progress: 'قيد التنفيذ',
+  preliminary: 'أولي',
+  pending: 'قيد الانتظار',
+  scheduled: 'مجدول',
+  checked_in: 'تم تسجيل الوصول',
+  completed: 'مكتمل',
+  final: 'نهائي',
+  amended: 'معدّل',
+  approved: 'موافق عليه',
+  confirmed: 'تم التأكيد',
+  dispensed: 'تم الصرف',
+  partially_dispensed: 'صُرف جزئيًا',
+  revoked: 'ملغي',
+  rejected: 'مرفوض',
+  cancelled: 'ملغى',
+  expired: 'منتهي الصلاحية',
+  differential: 'تفريقي',
+  primary: 'أساسي',
+  secondary: 'ثانوي',
+  urgent: 'عاجل',
+  stat: 'فوري',
+  available: 'متاح',
+  occupied: 'مشغول',
+  maintenance: 'تحت الصيانة',
+  unpaid: 'غير مدفوع',
+  partial: 'مدفوع جزئيًا',
+  paid: 'مدفوع',
+  suspended: 'موقوف',
+  draft: 'مسودة',
+  verified: 'تم التحقق',
+  unverified: 'غير متحقق منه',
+  routine: 'اعتيادي',
+  normal: 'طبيعي',
+  critical: 'حرج',
+  lab: 'مختبر',
+  laboratory: 'مختبر',
+  radiology: 'أشعة',
+  procedure: 'إجراء',
+  outpatient: 'عيادات خارجية',
+  emergency: 'طوارئ',
+  inpatient: 'تنويم',
+  telehealth: 'رعاية عن بُعد',
+  encounter: 'زيارة سريرية',
+  pharmacy: 'الصيدلية',
+  bed: 'سرير',
+  hospital: 'مستشفى',
+  clinic: 'عيادة',
+  hq: 'المقر الرئيسي',
+  AUTH_LOGIN: 'تسجيل دخول',
+  READ: 'قراءة',
+  CREATE: 'إنشاء',
+  UPDATE: 'تحديث',
+  DELETE: 'حذف',
+  LOGIN: 'تسجيل دخول',
+  BTG: 'وصول طارئ',
+  AI_SUMMARY: 'ملخص بالذكاء الاصطناعي',
+}
+
+export function getStatusLabel(value: string): string {
+  return statusLabels[value] ?? value.replaceAll('_', ' ')
+}
+
 export function StatusBadge({ value }: { value: string }) {
-  const label = value.replaceAll('_', ' ')
+  const label = getStatusLabel(value)
   return (
     <span className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-semibold capitalize ${statusStyles[value] ?? 'bg-slate-100 text-slate-600'}`}>
       {label}

@@ -6,7 +6,7 @@ export function LoadingScreen() {
     <div className="flex min-h-screen items-center justify-center bg-slate-50" role="status">
       <div className="flex items-center gap-3 text-sm font-medium text-slate-600">
         <span className="h-5 w-5 animate-spin rounded-full border-2 border-teal-700 border-t-transparent" />
-        Loading your secure workspace…
+        جارٍ تحميل مساحة العمل الآمنة…
       </div>
     </div>
   )

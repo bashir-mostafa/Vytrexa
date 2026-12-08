@@ -1,5 +1,9 @@
 from rest_framework import serializers
 from django.contrib.auth import authenticate
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
+from django.db.models import Q
 from rest_framework_simplejwt.serializers import (
     TokenObtainPairSerializer as SimpleJWTTokenObtainPairSerializer,
     TokenRefreshSerializer as SimpleJWTTokenRefreshSerializer,
@@ -70,6 +74,45 @@ class UserLoginSerializer(serializers.Serializer):
         else:
             raise serializers.ValidationError('Email and password are required')
         return attrs
+
+
+class ChangePasswordSerializer(serializers.Serializer):
+    current_password = serializers.CharField(write_only=True, trim_whitespace=False)
+    new_password = serializers.CharField(
+        write_only=True,
+        min_length=8,
+        trim_whitespace=False,
+        error_messages={'min_length': 'يجب أن تتكون كلمة المرور من 8 أحرف على الأقل.'},
+    )
+    confirm_password = serializers.CharField(write_only=True, trim_whitespace=False)
+
+    def validate(self, attrs):
+        user = self.context['request'].user
+        if not user.check_password(attrs['current_password']):
+            raise serializers.ValidationError({
+                'current_password': 'كلمة المرور الحالية غير صحيحة.'
+            })
+        if attrs['new_password'] != attrs['confirm_password']:
+            raise serializers.ValidationError({
+                'confirm_password': 'تأكيد كلمة المرور لا يطابق كلمة المرور الجديدة.'
+            })
+        if attrs['current_password'] == attrs['new_password']:
+            raise serializers.ValidationError({
+                'new_password': 'اختر كلمة مرور جديدة تختلف عن كلمة المرور الحالية.'
+            })
+        try:
+            validate_password(attrs['new_password'], user=user)
+        except DjangoValidationError as error:
+            raise serializers.ValidationError({
+                'new_password': 'كلمة المرور الجديدة لا تستوفي متطلبات الأمان. اختر كلمة مرور أقوى.'
+            }) from error
+        return attrs
+
+    def save(self, **kwargs):
+        user = self.context['request'].user
+        user.set_password(self.validated_data['new_password'])
+        user.save(update_fields=['password', 'updated_at'])
+        return user
 
 
 class TokenObtainPairSerializer(SimpleJWTTokenObtainPairSerializer):
@@ -190,7 +233,12 @@ class ProfessionalLicenseSerializer(serializers.ModelSerializer):
 class PermissionGroupSerializer(serializers.ModelSerializer):
     """Serializer for PermissionGroup."""
     
-    organization_name = serializers.CharField(source='organization.name', read_only=True)
+    organization_name = serializers.CharField(
+        source='organization.name',
+        read_only=True,
+        allow_null=True,
+        default=None,
+    )
     
     class Meta:
         model = PermissionGroup
@@ -198,7 +246,9 @@ class PermissionGroupSerializer(serializers.ModelSerializer):
             'id', 'organization', 'organization_name', 'name', 'permissions',
             'is_system', 'deleted_at', 'created_at', 'updated_at'
         ]
-        read_only_fields = ['id', 'created_at', 'updated_at']
+        read_only_fields = [
+            'id', 'organization', 'is_system', 'deleted_at', 'created_at', 'updated_at'
+        ]
 
 
 class MembershipGroupSerializer(serializers.ModelSerializer):
@@ -206,12 +256,29 @@ class MembershipGroupSerializer(serializers.ModelSerializer):
     
     permission_group_name = serializers.CharField(source='permission_group.name', read_only=True)
     permission_group_permissions = serializers.JSONField(source='permission_group.permissions', read_only=True)
+    permission_group_organization_id = serializers.IntegerField(
+        source='permission_group.organization_id',
+        read_only=True,
+        allow_null=True,
+    )
+    permission_group_organization_name = serializers.CharField(
+        source='permission_group.organization.name',
+        read_only=True,
+        allow_null=True,
+        default=None,
+    )
+    permission_group_is_system = serializers.BooleanField(
+        source='permission_group.is_system',
+        read_only=True,
+    )
     
     class Meta:
         model = MembershipGroup
         fields = [
             'membership', 'permission_group', 'permission_group_name',
-            'permission_group_permissions', 'assigned_at'
+            'permission_group_permissions', 'permission_group_organization_id',
+            'permission_group_organization_name', 'permission_group_is_system',
+            'assigned_at'
         ]
         read_only_fields = ['assigned_at']
 
@@ -224,6 +291,11 @@ class MembershipSerializer(serializers.ModelSerializer):
     organization_name = serializers.CharField(source='organization.name', read_only=True)
     permission_groups = MembershipGroupSerializer(source='membership_groups', many=True, read_only=True)
     effective_permissions = serializers.SerializerMethodField()
+    permission_group_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1),
+        write_only=True,
+        required=False,
+    )
     
     class Meta:
         model = Membership
@@ -231,12 +303,43 @@ class MembershipSerializer(serializers.ModelSerializer):
             'id', 'user', 'user_email', 'user_name', 'organization',
             'organization_name', 'extra_permissions', 'is_active',
             'is_primary', 'permission_groups', 'effective_permissions',
-            'deleted_at', 'created_at', 'updated_at'
+            'permission_group_ids', 'deleted_at', 'created_at', 'updated_at'
         ]
-        read_only_fields = ['id', 'created_at', 'updated_at']
+        read_only_fields = ['id', 'user', 'organization', 'created_at', 'updated_at']
     
     def get_effective_permissions(self, obj):
         return obj.get_effective_permissions()
+
+    def validate_permission_group_ids(self, values):
+        if len(values) != len(set(values)):
+            raise serializers.ValidationError('Permission group IDs must be unique.')
+        organization_id = self.instance.organization_id if self.instance else None
+        groups = PermissionGroup.objects.filter(
+            pk__in=values,
+            deleted_at__isnull=True,
+        )
+        if organization_id is not None:
+            groups = groups.filter(
+                Q(organization_id=organization_id) | Q(organization__isnull=True)
+            )
+        if groups.count() != len(values):
+            raise serializers.ValidationError(
+                'Each permission group must be active and belong to this organization or be global.'
+            )
+        return values
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        permission_group_ids = validated_data.pop('permission_group_ids', None)
+        membership = super().update(instance, validated_data)
+        if permission_group_ids is not None:
+            groups = PermissionGroup.objects.filter(pk__in=permission_group_ids)
+            MembershipGroup.objects.filter(membership=membership).delete()
+            MembershipGroup.objects.bulk_create([
+                MembershipGroup(membership=membership, permission_group=group)
+                for group in groups
+            ])
+        return membership
 
 
 class MembershipCreateSerializer(serializers.ModelSerializer):
@@ -255,17 +358,39 @@ class MembershipCreateSerializer(serializers.ModelSerializer):
             'is_active', 'is_primary', 'permission_group_ids'
         ]
     
+    def validate(self, attrs):
+        group_ids = attrs.get('permission_group_ids', [])
+        if len(group_ids) != len(set(group_ids)):
+            raise serializers.ValidationError({
+                'permission_group_ids': 'Permission group IDs must be unique.'
+            })
+        if group_ids:
+            organization = attrs.get('organization')
+            groups = PermissionGroup.all_objects.filter(
+                pk__in=group_ids,
+                deleted_at__isnull=True,
+            ).filter(
+                Q(organization=organization) | Q(organization__isnull=True)
+            )
+            if groups.count() != len(group_ids):
+                raise serializers.ValidationError({
+                    'permission_group_ids':
+                        'Each permission group must be active and belong to this organization or be global.'
+                })
+        return attrs
+
+    @transaction.atomic
     def create(self, validated_data):
         permission_group_ids = validated_data.pop('permission_group_ids', [])
         membership = Membership.objects.create(**validated_data)
-        
-        for pg_id in permission_group_ids:
-            try:
-                pg = PermissionGroup.objects.get(id=pg_id)
-                MembershipGroup.objects.create(membership=membership, permission_group=pg)
-            except PermissionGroup.DoesNotExist:
-                pass
-                
+        groups = PermissionGroup.all_objects.filter(
+            pk__in=permission_group_ids,
+            deleted_at__isnull=True,
+        )
+        MembershipGroup.objects.bulk_create([
+            MembershipGroup(membership=membership, permission_group=group)
+            for group in groups
+        ])
         return membership
 
 

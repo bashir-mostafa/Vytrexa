@@ -212,6 +212,53 @@ def test_encounter_diagnosis_prescription_order_and_audit(clinical_world):
     assert ClinicalOrder.all_objects.filter(encounter_id=encounter_id).exists()
 
 
+def test_finalized_encounters_and_clinical_children_are_immutable(clinical_world):
+    organization, user, department, _, _, _ = clinical_world
+    patient = create_patient('Finalized Encounter Patient')
+    create_local_link(organization, user, patient, 'CLIN-FINAL')
+    client = api_for(user)
+    encounter_response = post_encounter(client, organization, patient, department)
+    assert encounter_response.status_code == 201, encounter_response.data
+    encounter_id = encounter_response.data['id']
+
+    diagnosis_response = client.post(
+        '/api/clinical/diagnoses/',
+        {
+            'encounter': encounter_id,
+            'icd10_code': 'R05.9',
+            'description': 'Cough',
+            'diagnosis_type': 'primary',
+        },
+        format='json',
+        **tenant_headers(organization),
+    )
+    assert diagnosis_response.status_code == 201, diagnosis_response.data
+
+    finalized = client.patch(
+        f'/api/clinical/encounters/{encounter_id}/',
+        {'status': 'completed'},
+        format='json',
+        **tenant_headers(organization),
+    )
+    assert finalized.status_code == 200, finalized.data
+    assert client.patch(
+        f'/api/clinical/encounters/{encounter_id}/',
+        {'clinical_notes': 'Attempted post-finalization edit'},
+        format='json',
+        **tenant_headers(organization),
+    ).status_code == 400
+    assert client.patch(
+        f"/api/clinical/diagnoses/{diagnosis_response.data['id']}/",
+        {'description': 'Attempted diagnosis edit'},
+        format='json',
+        **tenant_headers(organization),
+    ).status_code == 400
+    assert client.delete(
+        f"/api/clinical/diagnoses/{diagnosis_response.data['id']}/",
+        **tenant_headers(organization),
+    ).status_code == 400
+
+
 def test_cross_org_reads_require_link_consent_or_emergency_access(clinical_world):
     organization_a, user_a, department_a, organization_b, user_b, department_b = clinical_world
     patient = create_patient('Cross Organization Patient')

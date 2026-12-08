@@ -14,7 +14,7 @@ export function ModulePage({ item }: { item: NavigationItem }) {
             <Icon size={26} aria-hidden="true" />
           </span>
           <div>
-            <p className="text-xs font-bold uppercase tracking-[0.18em] text-teal-700">Vytrexa module</p>
+            <p className="text-xs font-bold uppercase tracking-[0.18em] text-teal-700">وحدة Vytrexa</p>
             <h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">{item.title}</h1>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">{item.description}</p>
           </div>
@@ -28,17 +28,17 @@ export function ModulePage({ item }: { item: NavigationItem }) {
       <section className="mt-8 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
         <div className="flex items-center justify-between gap-4">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">Active organization</p>
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">المنشأة النشطة</p>
             <h2 className="mt-2 text-lg font-semibold text-slate-900">
-              {activeOrganization?.name ?? 'No organization selected'}
+              {activeOrganization?.name ?? 'لم يتم اختيار منشأة'}
             </h2>
           </div>
           <ArrowUpRight className="text-slate-300" size={20} aria-hidden="true" />
         </div>
         <div className="mt-6 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-5 py-8 text-center">
-          <p className="font-medium text-slate-800">{item.title} workspace</p>
+          <p className="font-medium text-slate-800">مساحة عمل {item.title}</p>
           <p className="mx-auto mt-2 max-w-lg text-sm leading-6 text-slate-500">
-            The portal foundation is connected to your authenticated tenant context. Operational screens for this module can now be added here.
+            ترتبط البوابة بسياق المنشأة الموثق. يمكن إضافة الشاشات التشغيلية لهذه الوحدة هنا.
           </p>
         </div>
       </section>

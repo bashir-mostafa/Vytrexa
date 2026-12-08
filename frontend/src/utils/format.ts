@@ -13,7 +13,7 @@ export function formatDate(value: string | null | undefined): string {
   const date = new Date(value)
   return Number.isNaN(date.getTime())
     ? '—'
-    : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(date)
+    : new Intl.DateTimeFormat('ar', { dateStyle: 'medium' }).format(date)
 }
 
 export function formatDateTime(value: string | null | undefined): string {
@@ -21,5 +21,5 @@ export function formatDateTime(value: string | null | undefined): string {
   const date = new Date(value)
   return Number.isNaN(date.getTime())
     ? '—'
-    : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date)
+    : new Intl.DateTimeFormat('ar', { dateStyle: 'medium', timeStyle: 'short' }).format(date)
 }

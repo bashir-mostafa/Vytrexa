@@ -38,6 +38,7 @@ class TenantContextMiddleware(MiddlewareMixin):
         tenant_id = None
         user_id = None
         is_ministry_staff = False
+        jwt_context_loaded = False
 
         # 1. Try to extract claims from JWT Authorization header
         auth_header = request.headers.get('Authorization', '')
@@ -47,21 +48,20 @@ class TenantContextMiddleware(MiddlewareMixin):
                 token = AccessToken(token_str)
                 user_id = token.get('user_id')
                 tenant_id = token.get('org_id')
+                jwt_context_loaded = True
             except Exception as e:
                 logger.debug(f"Failed to decode JWT token in middleware: {e}")
 
-        # 2. Fall back to explicit X-* headers if not found in JWT
-        if tenant_id is None:
+        # A signed JWT is authoritative, including an explicit null organization.
+        if not jwt_context_loaded:
             header_tenant = request.headers.get('X-Tenant-ID')
             if header_tenant:
                 try:
                     tenant_id = int(header_tenant)
                 except ValueError:
                     pass
-
-        # 3. Fall back to session if still not set
-        if tenant_id is None:
-            tenant_id = request.session.get('tenant_id')
+            if tenant_id is None:
+                tenant_id = request.session.get('tenant_id')
         if user_id is None and getattr(request, 'user', None) is not None:
             authenticated_user = request.user
             if authenticated_user.is_authenticated:

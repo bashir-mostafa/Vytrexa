@@ -1,5 +1,5 @@
 from django.db import transaction
-from django.db.models import Count
+from django.db.models import Count, Prefetch
 from django.db.models.functions import Substr
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action, api_view, permission_classes
@@ -7,15 +7,16 @@ from rest_framework.exceptions import MethodNotAllowed, PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from accounts.models import AuditLog, ProfessionalLicense
+from accounts.models import AuditLog, Membership, MembershipGroup, ProfessionalLicense
 from clinical.models import ClinicalOrder, Diagnosis, Encounter
 from core.context import set_current_user_id, set_is_ministry_staff
-from core.models import Organization
+from core.models import Department, Organization
 from ministry.permissions import IsMinistryStaff
 from ministry.serializers import (
     OrganizationSummarySerializer,
     ProfessionalLicenseSerializer,
 )
+from core.serializers import OrganizationWriteSerializer
 from operations.models import BedAdmission
 
 
@@ -38,13 +39,80 @@ class MinistryViewMixin:
         )
 
 
-class FacilityViewSet(MinistryViewMixin, mixins.ListModelMixin, viewsets.GenericViewSet):
+class FacilityViewSet(
+    MinistryViewMixin,
+    mixins.ListModelMixin,
+    mixins.CreateModelMixin,
+    mixins.UpdateModelMixin,
+    viewsets.GenericViewSet,
+):
     queryset = Organization.objects.all()
     serializer_class = OrganizationSummarySerializer
+    http_method_names = ['get', 'post', 'patch', 'head', 'options']
+
+    def get_serializer_class(self):
+        if self.action in {'create', 'update', 'partial_update'}:
+            return OrganizationWriteSerializer
+        return self.serializer_class
+
+    @transaction.atomic
+    def perform_create(self, serializer):
+        organization = serializer.save()
+        self.audit(
+            'CREATE',
+            'organization',
+            organization,
+            {'name': organization.name, 'org_type': organization.org_type},
+        )
+
+    @transaction.atomic
+    def perform_update(self, serializer):
+        organization = serializer.save()
+        self.audit(
+            'UPDATE',
+            'organization',
+            organization,
+            {'name': organization.name, 'org_type': organization.org_type},
+        )
 
     def list(self, request, *args, **kwargs):
+        active_memberships = Membership.objects.filter(
+            is_active=True,
+            deleted_at__isnull=True,
+            user__is_active=True,
+            user__deleted_at__isnull=True,
+        ).select_related(
+            'user',
+        ).prefetch_related(
+            Prefetch(
+                'membership_groups',
+                queryset=MembershipGroup.objects.select_related(
+                    'permission_group',
+                ).filter(permission_group__deleted_at__isnull=True),
+            ),
+            Prefetch(
+                'user__professional_licenses',
+                queryset=ProfessionalLicense.objects.all().order_by(
+                    'specialty',
+                    'license_number',
+                ),
+            ),
+        )
         organizations = list(
-            Organization.objects.filter(deleted_at__isnull=True).order_by('name', 'id')
+            Organization.objects.filter(
+                deleted_at__isnull=True,
+            ).select_related(
+                'parent',
+            ).prefetch_related(
+                Prefetch(
+                    'departments',
+                    queryset=Department.all_objects.filter(
+                        is_active=True,
+                        deleted_at__isnull=True,
+                    ).order_by('name', 'id'),
+                ),
+                Prefetch('memberships', queryset=active_memberships),
+            ).order_by('name', 'id')
         )
         serializer = self.get_serializer(organizations, many=True)
         nodes = {item['id']: {**item, 'children': []} for item in serializer.data}

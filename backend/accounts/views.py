@@ -5,11 +5,14 @@ from rest_framework.response import Response
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 from django.db import transaction
+from django.db.models import Prefetch, Q
 from django.utils import timezone
+from rest_framework.exceptions import PermissionDenied
 from accounts.models import User, ProfessionalLicense, PermissionGroup, Membership, MembershipGroup, Session, AuditLog
 from accounts.serializers import (
     UserSerializer, UserCreateSerializer, UserLoginSerializer,
     TokenObtainPairSerializer, RefreshTokenSerializer, MeSerializer,
+    ChangePasswordSerializer,
     add_auth_context_claims, ProfessionalLicenseSerializer,
     PermissionGroupSerializer, MembershipSerializer, MembershipCreateSerializer,
     SessionSerializer, AuditLogSerializer, SwitchOrgSerializer
@@ -74,6 +77,27 @@ def me_view(request):
 
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
+def change_password_view(request):
+    serializer = ChangePasswordSerializer(
+        data=request.data,
+        context={'request': request},
+    )
+    serializer.is_valid(raise_exception=True)
+    with transaction.atomic():
+        user = serializer.save()
+        AuditLog.objects.create(
+            user=user,
+            organization_id=get_current_tenant_id() or user.organization_id,
+            action='UPDATE',
+            resource='auth',
+            resource_id=str(user.pk),
+            metadata={'action': 'change_password'},
+        )
+    return Response({'detail': 'تم تغيير كلمة المرور بنجاح.'})
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
 def switch_org_view(request):
     """
     Switch active organization context.
@@ -104,12 +128,7 @@ def switch_org_view(request):
         deleted_at__isnull=True,
     ).select_related('organization').first()
     
-    is_ministry_staff = (
-        get_is_ministry_staff()
-        or user.is_ministry_staff
-        or user.is_superuser
-    )
-    if not membership and not is_ministry_staff:
+    if not membership:
         return Response(
             {'error': 'User is not a member of this organization'},
             status=status.HTTP_403_FORBIDDEN
@@ -197,11 +216,49 @@ class PermissionGroupViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         tenant_id = get_current_tenant_id()
         if get_is_ministry_staff() or self.request.user.is_ministry_staff or self.request.user.is_superuser:
-            return PermissionGroup.all_objects.all()
+            return PermissionGroup.all_objects.filter(
+                deleted_at__isnull=True,
+            ).select_related('organization')
         
         if tenant_id:
-            return PermissionGroup.objects.filter(organization_id=tenant_id)
+            return PermissionGroup.all_objects.filter(
+                Q(organization_id=tenant_id) | Q(organization__isnull=True),
+                deleted_at__isnull=True,
+            ).select_related('organization')
         return PermissionGroup.objects.none()
+
+    def audit_group(self, action, group):
+        AuditLog.objects.create(
+            user=self.request.user,
+            organization_id=group.organization_id or get_current_tenant_id(),
+            action=action,
+            resource='permission_group',
+            resource_id=str(group.pk),
+            metadata={'name': group.name, 'is_system': group.is_system},
+        )
+
+    @transaction.atomic
+    def perform_create(self, serializer):
+        tenant_id = get_current_tenant_id()
+        if tenant_id is None:
+            raise PermissionDenied('An active organization is required.')
+        group = serializer.save(organization_id=tenant_id, is_system=False)
+        self.audit_group('CREATE', group)
+
+    @transaction.atomic
+    def perform_update(self, serializer):
+        if serializer.instance.is_system:
+            raise PermissionDenied('System permission presets cannot be modified.')
+        group = serializer.save()
+        self.audit_group('UPDATE', group)
+
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        if instance.is_system:
+            raise PermissionDenied('System permission presets cannot be deleted.')
+        instance.deleted_at = timezone.now()
+        instance.save(update_fields=['deleted_at', 'updated_at'])
+        self.audit_group('DELETE', instance)
 
 
 class MembershipViewSet(viewsets.ModelViewSet):
@@ -220,11 +277,59 @@ class MembershipViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         tenant_id = get_current_tenant_id()
         if get_is_ministry_staff() or self.request.user.is_ministry_staff or self.request.user.is_superuser:
-            return Membership.all_objects.all()
+            return self._active_queryset()
         
         if tenant_id:
-            return Membership.objects.filter(organization_id=tenant_id)
+            return self._active_queryset().filter(organization_id=tenant_id)
         return Membership.objects.none()
+
+    @staticmethod
+    def _active_queryset():
+        return Membership.objects.filter(
+            deleted_at__isnull=True,
+        ).select_related(
+            'user',
+            'organization',
+        ).prefetch_related(
+            Prefetch(
+                'membership_groups',
+                queryset=MembershipGroup.objects.select_related(
+                    'permission_group',
+                ).filter(permission_group__deleted_at__isnull=True),
+            ),
+        )
+
+    def audit_membership(self, action, membership):
+        AuditLog.objects.create(
+            user=self.request.user,
+            organization_id=membership.organization_id,
+            action=action,
+            resource='membership',
+            resource_id=str(membership.pk),
+            metadata={'is_active': membership.is_active},
+        )
+
+    @transaction.atomic
+    def perform_create(self, serializer):
+        tenant_id = get_current_tenant_id()
+        if tenant_id is None:
+            raise PermissionDenied('An active organization is required.')
+        if serializer.validated_data['organization'].pk != tenant_id:
+            raise PermissionDenied('Memberships can only be created for the active organization.')
+        membership = serializer.save(organization_id=tenant_id)
+        self.audit_membership('CREATE', membership)
+
+    @transaction.atomic
+    def perform_update(self, serializer):
+        membership = serializer.save()
+        self.audit_membership('UPDATE', membership)
+
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        instance.is_active = False
+        instance.deleted_at = timezone.now()
+        instance.save(update_fields=['is_active', 'deleted_at', 'updated_at'])
+        self.audit_membership('DELETE', instance)
     
     @action(detail=True, methods=['post'])
     def set_primary(self, request, pk=None):
@@ -239,7 +344,7 @@ class MembershipViewSet(viewsets.ModelViewSet):
         
         membership.is_primary = True
         membership.save(update_fields=['is_primary', 'updated_at'])
-        
+        self.audit_membership('UPDATE', membership)
         return Response({'status': 'ok'})
 
 

@@ -1,4 +1,4 @@
-import { CheckCircle2, FileCheck2, HeartPulse, KeyRound, Link2, ShieldAlert, UserRound } from 'lucide-react'
+import { CheckCircle2, FileCheck2, HeartPulse, KeyRound, Link2, Pencil, ShieldAlert, Unlink, UserRound } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { useParams } from 'react-router-dom'
 import { apiClient, getApiErrorMessage } from '../../api/client'
@@ -6,6 +6,7 @@ import { EmergencyAccessModal, RequestAccessModal } from '../../components/Patie
 import {
   EmptyState,
   ErrorAlert,
+  ConfirmationDialog,
   Modal,
   PageHeader,
   Panel,
@@ -17,13 +18,14 @@ import {
 import { useAuth } from '../../context/AuthContext'
 import type { AccessRequest, Consent, EmergencyAccess, MasterPatient, PatientLink } from '../../types/patients'
 import { displayJsonList, formatDate, formatDateTime } from '../../utils/format'
+import { accessScopeLabels, patientGenderLabels } from '../../utils/labels'
 
 const accessScopes: [string, string][] = [
-  ['encounters', 'Clinical encounters'],
-  ['diagnoses', 'Diagnoses'],
-  ['prescriptions', 'Prescriptions'],
-  ['clinical_orders', 'Laboratory and imaging orders'],
-  ['lab_results', 'Laboratory results'],
+  ['encounters', accessScopeLabels.encounters],
+  ['diagnoses', accessScopeLabels.diagnoses],
+  ['prescriptions', accessScopeLabels.prescriptions],
+  ['clinical_orders', accessScopeLabels.clinical_orders],
+  ['lab_results', accessScopeLabels.lab_results],
 ]
 
 interface ConsentVerification {
@@ -71,6 +73,19 @@ export function PatientProfilePage() {
   const [isVerifying, setIsVerifying] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [now, setNow] = useState(() => Date.now())
+  const [showEditModal, setShowEditModal] = useState(false)
+  const [unlinkingLink, setUnlinkingLink] = useState<PatientLink | null>(null)
+  const [pendingPatientAction, setPendingPatientAction] = useState<{ message: string; run: () => Promise<void> } | null>(null)
+  const [editForm, setEditForm] = useState({
+    vytrexa_uid: '',
+    full_name: '',
+    date_of_birth: '',
+    gender: '',
+    phone: '',
+    blood_type: '',
+    allergies: '',
+    chronic_conditions: '',
+  })
 
   const canViewRequests = hasPermission('patients.access_requests.view')
   const canCreateRequest = hasPermission('patients.access_requests.create')
@@ -80,10 +95,11 @@ export function PatientProfilePage() {
   const canViewEmergency = hasPermission('patients.emergency_access.view')
   const canManageEmergency = hasPermission('patients.emergency_access')
   const hasLocalLink = links.some((link) => link.patient === patientId)
+  const canEditPatient = hasPermission('patients.manage') && hasLocalLink
 
   const loadProfile = useCallback(async () => {
     if (!Number.isInteger(patientId) || patientId < 1) {
-      setError('The patient identifier is invalid.')
+      setError('معرّف المريض غير صالح.')
       setIsLoading(false)
       return
     }
@@ -151,7 +167,7 @@ export function PatientProfilePage() {
         .map(([scope]) => [scope, true]),
     )
     if (!targetOrganization || Object.keys(selectedScopes).length === 0) {
-      setActionError('Choose an organization and at least one access scope.')
+      setActionError('اختر منشأة ونطاق وصول واحدًا على الأقل.')
       return
     }
 
@@ -166,7 +182,7 @@ export function PatientProfilePage() {
         expires_at: expiryValue ? new Date(expiryValue).toISOString() : null,
       })
       setShowConsentModal(false)
-      setSuccess('Consent has been granted and recorded.')
+      setSuccess('تم منح الموافقة وتسجيلها.')
       await loadProfile()
     } catch (saveError) {
       setActionError(getApiErrorMessage(saveError))
@@ -185,7 +201,7 @@ export function PatientProfilePage() {
         .map(([scope]) => [scope, true]),
     )
     if (Object.keys(selectedScopes).length === 0) {
-      setActionError('Choose at least one access scope.')
+      setActionError('اختر نطاق وصول واحدًا على الأقل.')
       return
     }
     const expiryValue = String(formData.get('expires_at') ?? '')
@@ -200,7 +216,7 @@ export function PatientProfilePage() {
         },
       )
       setReviewingRequest(null)
-      setSuccess('Request approved. Scoped consent is now active for the requesting organization.')
+      setSuccess('تمت الموافقة على الطلب، وأصبحت الموافقة المحددة النطاق نشطة للمنشأة الطالبة.')
       await loadProfile()
     } catch (saveError) {
       setActionError(getApiErrorMessage(saveError))
@@ -213,7 +229,8 @@ export function PatientProfilePage() {
     setActionError('')
     try {
       await apiClient.post(`/api/patients/access-requests/${request.id}/reject/`, {})
-      setSuccess('Access request rejected.')
+      setPendingPatientAction(null)
+      setSuccess('تم رفض طلب الوصول.')
       await loadProfile()
     } catch (rejectError) {
       setActionError(getApiErrorMessage(rejectError))
@@ -224,7 +241,8 @@ export function PatientProfilePage() {
     setActionError('')
     try {
       await apiClient.post(`/api/patients/consents/${consent.id}/revoke/`, {})
-      setSuccess('Consent has been revoked.')
+      setPendingPatientAction(null)
+      setSuccess('تم إلغاء الموافقة.')
       await loadProfile()
     } catch (revokeError) {
       setActionError(getApiErrorMessage(revokeError))
@@ -235,7 +253,8 @@ export function PatientProfilePage() {
     setActionError('')
     try {
       await apiClient.post(`/api/patients/emergency-access/${access.id}/revoke/`, {})
-      setSuccess('Emergency access has been revoked.')
+      setPendingPatientAction(null)
+      setSuccess('تم إلغاء الوصول الطارئ.')
       await loadProfile()
     } catch (revokeError) {
       setActionError(getApiErrorMessage(revokeError))
@@ -257,14 +276,74 @@ export function PatientProfilePage() {
     }
   }
 
+  function startEditingPatient() {
+    if (!patient) return
+    setEditForm({
+      vytrexa_uid: patient.vytrexa_uid ?? '',
+      full_name: patient.full_name,
+      date_of_birth: patient.date_of_birth,
+      gender: patient.gender,
+      phone: patient.phone,
+      blood_type: patient.blood_type,
+      allergies: displayJsonList(patient.allergies).join(', '),
+      chronic_conditions: displayJsonList(patient.chronic_conditions).join(', '),
+    })
+    setActionError('')
+    setShowEditModal(true)
+  }
+
+  async function savePatient(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!patient) return
+    setIsSaving(true)
+    setActionError('')
+    setSuccess('')
+    try {
+      const response = await apiClient.patch<MasterPatient>(`/api/patients/master-patients/${patient.id}/`, {
+        vytrexa_uid: editForm.vytrexa_uid.trim() || null,
+        full_name: editForm.full_name.trim(),
+        date_of_birth: editForm.date_of_birth,
+        gender: editForm.gender,
+        phone: editForm.phone.trim(),
+        blood_type: editForm.blood_type,
+        allergies: editForm.allergies.split(',').map((item) => item.trim()).filter(Boolean),
+        chronic_conditions: editForm.chronic_conditions.split(',').map((item) => item.trim()).filter(Boolean),
+      })
+      setPatient(response.data)
+      setShowEditModal(false)
+      setSuccess('تم تحديث بيانات المريض.')
+    } catch (saveError) {
+      setActionError(getApiErrorMessage(saveError))
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  async function unlinkPatient() {
+    if (!unlinkingLink) return
+    setIsSaving(true)
+    setActionError('')
+    setSuccess('')
+    try {
+      await apiClient.delete(`/api/patients/links/${unlinkingLink.id}/`)
+      setUnlinkingLink(null)
+      setSuccess('تم إلغاء ربط المريض بهذه المنشأة.')
+      await loadProfile()
+    } catch (unlinkError) {
+      setActionError(getApiErrorMessage(unlinkError))
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
   if (isLoading) {
-    return <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">Loading patient profile…</div>
+    return <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">جارٍ تحميل ملف المريض…</div>
   }
   if (error || !patient) {
     return (
       <div className="space-y-4">
-        <PageHeader eyebrow="Patient identity" title="Patient profile" backTo="/patients" />
-        <ErrorAlert>{error || 'Patient profile is unavailable.'}</ErrorAlert>
+        <PageHeader eyebrow="هوية المريض" title="ملف المريض" backTo="/patients" />
+        <ErrorAlert>{error || 'ملف المريض غير متاح.'}</ErrorAlert>
       </div>
     )
   }
@@ -272,18 +351,19 @@ export function PatientProfilePage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Unified patient identity"
+        eyebrow="هوية المريض الموحدة"
         title={patient.full_name}
-        description={patient.vytrexa_uid ? `Vytrexa UID · ${patient.vytrexa_uid}` : `Patient record #${patient.id}`}
+        description={patient.vytrexa_uid ? `معرّف Vytrexa · ${patient.vytrexa_uid}` : `سجل المريض رقم ${patient.id}`}
         backTo="/patients"
         action={
           <div className="flex flex-wrap gap-2">
-            {canCreateRequest && <SecondaryButton onClick={() => setShowRequestModal(true)}><Link2 size={16} /> Request access</SecondaryButton>}
+            {canEditPatient && <SecondaryButton onClick={startEditingPatient}><Pencil size={15} />تعديل البيانات</SecondaryButton>}
+            {canCreateRequest && <SecondaryButton onClick={() => setShowRequestModal(true)}><Link2 size={16} /> طلب الوصول</SecondaryButton>}
             {canManageConsents && hasLocalLink && <SecondaryButton onClick={() => {
               setActionError('')
               setShowConsentModal(true)
-            }}><FileCheck2 size={16} /> Grant consent</SecondaryButton>}
-            {canManageEmergency && <button type="button" onClick={() => setShowEmergencyModal(true)} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-rose-700 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-800"><KeyRound size={16} /> Break-the-Glass</button>}
+            }}><FileCheck2 size={16} /> منح الموافقة</SecondaryButton>}
+            {canManageEmergency && <button type="button" onClick={() => setShowEmergencyModal(true)} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-rose-700 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-800"><KeyRound size={16} /> وصول الطوارئ الاستثنائي</button>}
           </div>
         }
       />
@@ -296,34 +376,49 @@ export function PatientProfilePage() {
             <div className="flex items-center gap-3">
               <ShieldAlert className="text-rose-700" size={22} />
               <div>
-                <p className="font-bold text-rose-950">Break-the-Glass access is active</p>
+                <p className="font-bold text-rose-950">وصول الطوارئ الاستثنائي نشط</p>
                 {activeEmergencyAccesses.map((access) => (
                   <p key={access.id} className="mt-1 text-sm text-rose-800">
-                    Expires in {remainingTime(access.expires_at, now)} · {access.reason}
+                    ينتهي خلال {remainingTime(access.expires_at, now)} · {access.reason}
                   </p>
                 ))}
               </div>
             </div>
             {canManageEmergency && activeEmergencyAccesses.map((access) => (
-              <SecondaryButton key={access.id} onClick={() => void revokeEmergencyAccess(access)}>Revoke access</SecondaryButton>
+              <SecondaryButton key={access.id} onClick={() => setPendingPatientAction({ message: 'سيُنهى الوصول الطارئ لهذا المريض قبل موعد انتهائه.', run: () => revokeEmergencyAccess(access) })}>إلغاء الوصول</SecondaryButton>
             ))}
           </div>
         </div>
       )}
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <InfoCard icon={<UserRound size={18} />} label="Date of birth" value={formatDate(patient.date_of_birth)} />
-        <InfoCard icon={<HeartPulse size={18} />} label="Gender · blood type" value={`${patient.gender || 'Not specified'} · ${patient.blood_type || 'Unknown'}`} />
-        <InfoCard icon={<Link2 size={18} />} label="Organization MRN" value={links.find((link) => link.patient === patientId)?.local_mrn ?? 'No local link'} />
-        <InfoCard icon={<CheckCircle2 size={18} />} label="Identity status" value={patient.is_active ? 'Active' : 'Inactive'} />
+        <InfoCard icon={<UserRound size={18} />} label="تاريخ الميلاد" value={formatDate(patient.date_of_birth)} />
+        <InfoCard icon={<HeartPulse size={18} />} label="الجنس · فصيلة الدم" value={`${patientGenderLabels[patient.gender] ?? patient.gender ?? 'غير محدد'} · ${patient.blood_type || 'غير معروفة'}`} />
+        <InfoCard icon={<Link2 size={18} />} label="MRN الخاص بالمنشأة" value={links.find((link) => link.patient === patientId)?.local_mrn ?? 'لا يوجد ربط محلي'} />
+        <InfoCard icon={<CheckCircle2 size={18} />} label="حالة الهوية" value={patient.is_active ? 'نشطة' : 'غير نشطة'} />
       </div>
+
+      {hasLocalLink && (
+        <Panel title="الربط المحلي بالمنشأة">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap gap-4 text-sm text-slate-600">
+              {links.filter((link) => link.patient === patientId).map((link) => (
+                <span key={link.id}>MRN: <strong className="text-slate-900">{link.local_mrn}</strong>{link.is_primary ? ' · أساسي' : ''}</span>
+              ))}
+            </div>
+            {canEditPatient && links.filter((link) => link.patient === patientId).map((link) => (
+              <SecondaryButton key={link.id} disabled={isSaving} onClick={() => setUnlinkingLink(link)} className="text-rose-700"><Unlink size={15} />إلغاء الربط</SecondaryButton>
+            ))}
+          </div>
+        </Panel>
+      )}
 
       <div className="flex flex-wrap gap-2 border-b border-slate-200">
         {([
-          ['overview', 'Overview'],
-          ['requests', `Access requests${patientRequests.filter((request) => request.status === 'pending').length ? ` · ${patientRequests.filter((request) => request.status === 'pending').length} pending` : ''}`],
-          ['consents', 'Consent'],
-          ['emergency', 'Emergency access'],
+          ['overview', 'نظرة عامة'],
+          ['requests', `طلبات الوصول${patientRequests.filter((request) => request.status === 'pending').length ? ` · ${patientRequests.filter((request) => request.status === 'pending').length} قيد الانتظار` : ''}`],
+          ['consents', 'الموافقات'],
+          ['emergency', 'وصول الطوارئ'],
         ] as [PatientTab, string][]).map(([key, label]) => (
           <button key={key} type="button" onClick={() => setTab(key)} className={`border-b-2 px-4 py-3 text-sm font-semibold ${tab === key ? 'border-teal-700 text-teal-800' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>{label}</button>
         ))}
@@ -331,26 +426,26 @@ export function PatientProfilePage() {
 
       {tab === 'overview' && (
         <div className="grid gap-5 lg:grid-cols-2">
-          <Panel title="Allergies" description="Patient-reported and recorded allergies">
-            <TagList values={displayJsonList(patient.allergies)} empty="No allergies are recorded." />
+          <Panel title="الحساسية" description="حالات الحساسية التي أبلغ عنها المريض أو سُجلت في الملف">
+            <TagList values={displayJsonList(patient.allergies)} empty="لم تُسجل أي حالات حساسية." />
           </Panel>
-          <Panel title="Chronic conditions" description="Known long-term conditions">
-            <TagList values={displayJsonList(patient.chronic_conditions)} empty="No chronic conditions are recorded." />
+          <Panel title="الأمراض المزمنة" description="الحالات طويلة الأمد المعروفة">
+            <TagList values={displayJsonList(patient.chronic_conditions)} empty="لم تُسجل أي أمراض مزمنة." />
           </Panel>
-          <Panel title="Access verification" description="Verify whether this organization currently has a scoped consent for the patient." className="lg:col-span-2">
+          <Panel title="التحقق من الوصول" description="تحقق مما إذا كانت لدى هذه المنشأة موافقة محددة النطاق وسارية لهذا المريض." className="lg:col-span-2">
             <div className="flex flex-wrap items-end gap-3">
               <label className="block min-w-56">
-                <span className="mb-1.5 block text-sm font-semibold text-slate-700">Requested scope</span>
+                <span className="mb-1.5 block text-sm font-semibold text-slate-700">نطاق الوصول المطلوب</span>
                 <select value={verificationScope} onChange={(event) => setVerificationScope(event.target.value)} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
                   {accessScopes.map(([scope, label]) => <option key={scope} value={scope}>{label}</option>)}
                 </select>
               </label>
-              <PrimaryButton disabled={isVerifying} onClick={() => void verifyConsent()}>{isVerifying ? 'Verifying…' : 'Verify active consent'}</PrimaryButton>
+              <PrimaryButton disabled={isVerifying} onClick={() => void verifyConsent()}>{isVerifying ? 'جارٍ التحقق…' : 'التحقق من الموافقة النشطة'}</PrimaryButton>
               {verification && (
                 <div className={`rounded-xl px-4 py-2.5 text-sm ${verification.active ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-900'}`}>
                   {verification.active
-                    ? `Active consent #${verification.consent_id} · expires ${formatDateTime(verification.expires_at)}`
-                    : `No active consent for ${verificationScope.replaceAll('_', ' ')}.`}
+                    ? `موافقة نشطة رقم ${verification.consent_id} · تنتهي في ${formatDateTime(verification.expires_at)}`
+                    : `لا توجد موافقة نشطة لنطاق ${accessScopeLabels[verificationScope] ?? verificationScope}.`}
                 </div>
               )}
             </div>
@@ -359,11 +454,11 @@ export function PatientProfilePage() {
       )}
 
       {tab === 'requests' && (
-        <Panel title="Cross-organization access requests" description="Pending requests can be approved with explicit scopes or rejected by the linked organization.">
+        <Panel title="طلبات الوصول بين المنشآت" description="يمكن للمنشأة المرتبطة الموافقة على الطلبات المعلّقة مع تحديد النطاقات أو رفضها.">
           {!canViewRequests ? (
-            <EmptyState title="Request list permission required" description="Your role does not include patients.access_requests.view." />
+            <EmptyState title="تتطلب القائمة صلاحية عرض الطلبات" description="لا يتضمن دورك صلاحية patients.access_requests.view." />
           ) : patientRequests.length === 0 ? (
-            <EmptyState title="No access requests" description="Requests for this patient will appear here." />
+            <EmptyState title="لا توجد طلبات وصول" description="ستظهر هنا الطلبات الخاصة بهذا المريض." />
           ) : (
             <div className="space-y-3">
               {patientRequests.map((request) => {
@@ -374,19 +469,19 @@ export function PatientProfilePage() {
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
-                          <p className="font-semibold text-slate-900">Organization #{request.requesting_org}</p>
+                          <p className="font-semibold text-slate-900">المنشأة رقم {request.requesting_org}</p>
                           <StatusBadge value={requestExpired ? 'expired' : request.status} />
                         </div>
                         <p className="mt-1 text-sm leading-6 text-slate-600">{request.reason}</p>
-                        <p className="mt-1 text-xs text-slate-400">Requested {formatDateTime(request.created_at)} · user #{request.requested_by}</p>
+                        <p className="mt-1 text-xs text-slate-400">تاريخ الطلب {formatDateTime(request.created_at)} · المستخدم رقم {request.requested_by}</p>
                       </div>
                       {canReview && (
                         <div className="flex gap-2">
                           <PrimaryButton onClick={() => {
                             setActionError('')
                             setReviewingRequest(request)
-                          }}>Review & approve</PrimaryButton>
-                          <button type="button" onClick={() => void rejectRequest(request)} className="rounded-xl px-3 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50">Reject</button>
+                          }}>مراجعة وموافقة</PrimaryButton>
+                          <button type="button" onClick={() => setPendingPatientAction({ message: `هل تريد رفض طلب الوصول من المنشأة رقم ${request.requesting_org}؟`, run: () => rejectRequest(request) })} className="rounded-xl px-3 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50">رفض</button>
                         </div>
                       )}
                     </div>
@@ -399,11 +494,11 @@ export function PatientProfilePage() {
       )}
 
       {tab === 'consents' && (
-        <Panel title="Consent records" description="Consent is scoped to an organization and may be revoked at any time.">
+        <Panel title="سجلات الموافقات" description="تُحدد الموافقة بنطاق لمنشأة ويمكن إلغاؤها في أي وقت.">
           {!canViewConsents ? (
-            <EmptyState title="Consent list permission required" description="Your role does not include patients.consents.view." />
+            <EmptyState title="تتطلب القائمة صلاحية عرض الموافقات" description="لا يتضمن دورك صلاحية patients.consents.view." />
           ) : patientConsents.length === 0 ? (
-            <EmptyState title="No consent records" description="Consent grants and revocations will be listed here." />
+            <EmptyState title="لا توجد سجلات موافقة" description="ستظهر هنا الموافقات الممنوحة والملغاة." />
           ) : (
             <div className="space-y-3">
               {patientConsents.map((consent) => {
@@ -413,18 +508,18 @@ export function PatientProfilePage() {
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
-                          <p className="font-semibold text-slate-900">Organization #{consent.granted_by_org} → #{consent.granted_to_org}</p>
+                          <p className="font-semibold text-slate-900">المنشأة رقم {consent.granted_by_org} ← {consent.granted_to_org}</p>
                           <StatusBadge value={effectiveStatus} />
                         </div>
-                        <p className="mt-1 text-xs text-slate-500">Granted {formatDateTime(consent.granted_at)} · expires {formatDateTime(consent.expires_at)}</p>
+                        <p className="mt-1 text-xs text-slate-500">مُنحت في {formatDateTime(consent.granted_at)} · تنتهي في {formatDateTime(consent.expires_at)}</p>
                         <div className="mt-3 flex flex-wrap gap-1.5">
                           {Object.entries(consent.scope).filter(([, enabled]) => enabled).map(([scope]) => (
-                            <span key={scope} className="rounded-lg bg-slate-100 px-2 py-1 text-xs text-slate-600">{scope.replaceAll('_', ' ')}</span>
+                            <span key={scope} className="rounded-lg bg-slate-100 px-2 py-1 text-xs text-slate-600">{accessScopeLabels[scope] ?? scope.replaceAll('_', ' ')}</span>
                           ))}
                         </div>
                       </div>
                       {canManageConsents && consent.status === 'active' && !consent.revoked_at && (
-                        <button type="button" onClick={() => void revokeConsent(consent)} className="rounded-xl px-3 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50">Revoke consent</button>
+                        <button type="button" onClick={() => setPendingPatientAction({ message: `سيُلغى الإذن الممنوح للمنشأة رقم ${consent.granted_to_org} فورًا.`, run: () => revokeConsent(consent) })} className="rounded-xl px-3 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50">إلغاء الموافقة</button>
                       )}
                     </div>
                   </article>
@@ -436,11 +531,11 @@ export function PatientProfilePage() {
       )}
 
       {tab === 'emergency' && (
-        <Panel title="Break-the-Glass events" description="Emergency access is time-limited and recorded in the append-only audit log.">
+        <Panel title="أحداث الوصول الطارئ الاستثنائي" description="الوصول الطارئ محدد المدة ويُسجل في سجل تدقيق غير قابل للتعديل.">
           {!canViewEmergency ? (
-            <EmptyState title="Emergency access list permission required" description="Your role does not include patients.emergency_access.view." />
+            <EmptyState title="تتطلب القائمة صلاحية عرض الوصول الطارئ" description="لا يتضمن دورك صلاحية patients.emergency_access.view." />
           ) : emergencyAccesses.length === 0 ? (
-            <EmptyState title="No emergency access events" description="Emergency access events for this patient will be listed here." />
+            <EmptyState title="لا توجد أحداث وصول طارئ" description="ستظهر هنا أحداث الوصول الطارئ الخاصة بهذا المريض." />
           ) : (
             <div className="space-y-3">
               {emergencyAccesses.map((access) => {
@@ -448,11 +543,11 @@ export function PatientProfilePage() {
                 return (
                   <article key={access.id} className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-slate-200 p-4">
                     <div>
-                      <div className="flex items-center gap-2"><p className="font-semibold text-slate-900">Organization #{access.organization} · user #{access.accessed_by}</p><StatusBadge value={active ? 'active' : access.revoked_at ? 'revoked' : 'expired'} /></div>
+                      <div className="flex items-center gap-2"><p className="font-semibold text-slate-900">المنشأة رقم {access.organization} · المستخدم رقم {access.accessed_by}</p><StatusBadge value={active ? 'active' : access.revoked_at ? 'revoked' : 'expired'} /></div>
                       <p className="mt-1 text-sm text-slate-600">{access.reason}</p>
-                      <p className="mt-1 text-xs text-slate-400">Code {access.justification_code} · started {formatDateTime(access.created_at)} · expiry {formatDateTime(access.expires_at)}</p>
+                      <p className="mt-1 text-xs text-slate-400">الرمز {access.justification_code} · بدأ في {formatDateTime(access.created_at)} · ينتهي في {formatDateTime(access.expires_at)}</p>
                     </div>
-                    {active && canManageEmergency && <SecondaryButton onClick={() => void revokeEmergencyAccess(access)}>Revoke</SecondaryButton>}
+                    {active && canManageEmergency && <SecondaryButton onClick={() => setPendingPatientAction({ message: 'سيُنهى الوصول الطارئ لهذا المريض قبل موعد انتهائه.', run: () => revokeEmergencyAccess(access) })}>إلغاء</SecondaryButton>}
                   </article>
                 )
               })}
@@ -468,7 +563,7 @@ export function PatientProfilePage() {
           onCreated={(request) => {
             setRequests((previous) => [request, ...previous])
             setShowRequestModal(false)
-            setSuccess('Cross-organization access request submitted for review.')
+            setSuccess('تم إرسال طلب الوصول بين المنشآت للمراجعة.')
           }}
         />
       )}
@@ -479,54 +574,124 @@ export function PatientProfilePage() {
           onGranted={(access) => {
             setEmergencyAccesses((previous) => [access, ...previous])
             setShowEmergencyModal(false)
-            setSuccess('Emergency access is active for four hours. The BTG event was permanently audited.')
+            setSuccess('الوصول الطارئ نشط لمدة أربع ساعات، وقد سُجل حدث BTG نهائيًا.')
           }}
         />
       )}
       {showConsentModal && (
-        <Modal title="Grant scoped patient consent" onClose={() => setShowConsentModal(false)}>
+        <Modal title="منح موافقة محددة النطاق للمريض" onClose={() => setShowConsentModal(false)}>
           <form className="space-y-5" onSubmit={(event) => void handleGrantConsent(event)}>
-            <p className="text-sm leading-6 text-slate-600">Consent can only be granted by an organization with an active patient link. Select only the records required for care.</p>
+            <p className="text-sm leading-6 text-slate-600">لا يمكن منح الموافقة إلا من منشأة لديها ربط نشط بالمريض. حدد السجلات اللازمة للرعاية فقط.</p>
             <label className="block">
-              <span className="mb-1.5 block text-sm font-semibold text-slate-700">Grant access to organization</span>
+              <span className="mb-1.5 block text-sm font-semibold text-slate-700">منح الوصول إلى المنشأة</span>
               <select name="granted_to_org" required defaultValue="" className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
-                <option value="" disabled>Select an organization</option>
+                <option value="" disabled>اختر منشأة</option>
                 {otherOrganizations.map((organization) => <option key={organization.id} value={organization.id}>{organization.name}</option>)}
               </select>
-              {otherOrganizations.length === 0 && <span className="mt-1 block text-xs text-amber-700">No other organizations are available to this account.</span>}
+              {otherOrganizations.length === 0 && <span className="mt-1 block text-xs text-amber-700">لا توجد منشآت أخرى متاحة لهذا الحساب.</span>}
             </label>
             <ScopeChecklist />
             <label className="block">
-              <span className="mb-1.5 block text-sm font-semibold text-slate-700">Expires at (optional)</span>
+              <span className="mb-1.5 block text-sm font-semibold text-slate-700">تاريخ الانتهاء (اختياري)</span>
               <input name="expires_at" type="datetime-local" className="h-11 w-full rounded-xl border border-slate-200 px-3 text-sm" />
             </label>
             {actionError && <ErrorAlert>{actionError}</ErrorAlert>}
             <div className="flex justify-end gap-2">
-              <SecondaryButton onClick={() => setShowConsentModal(false)}>Cancel</SecondaryButton>
-              <PrimaryButton type="submit" disabled={isSaving || otherOrganizations.length === 0}>{isSaving ? 'Granting…' : 'Grant consent'}</PrimaryButton>
+              <SecondaryButton onClick={() => setShowConsentModal(false)}>إلغاء</SecondaryButton>
+              <PrimaryButton type="submit" disabled={isSaving || otherOrganizations.length === 0}>{isSaving ? 'جارٍ المنح…' : 'منح الموافقة'}</PrimaryButton>
             </div>
           </form>
         </Modal>
       )}
       {reviewingRequest && (
-        <Modal title={`Review request from organization #${reviewingRequest.requesting_org}`} onClose={() => setReviewingRequest(null)}>
+        <Modal title={`مراجعة طلب المنشأة رقم ${reviewingRequest.requesting_org}`} onClose={() => setReviewingRequest(null)}>
           <form className="space-y-5" onSubmit={(event) => void handleApproveRequest(event)}>
             <div className="rounded-xl bg-slate-50 p-4 text-sm leading-6 text-slate-700">{reviewingRequest.reason}</div>
-            <p className="text-sm text-slate-600">Approving creates a scoped consent for the requesting organization.</p>
+            <p className="text-sm text-slate-600">تؤدي الموافقة إلى إنشاء إذن محدد النطاق للمنشأة الطالبة.</p>
             <ScopeChecklist />
             <label className="block">
-              <span className="mb-1.5 block text-sm font-semibold text-slate-700">Consent expiry (optional)</span>
+              <span className="mb-1.5 block text-sm font-semibold text-slate-700">انتهاء الموافقة (اختياري)</span>
               <input name="expires_at" type="datetime-local" className="h-11 w-full rounded-xl border border-slate-200 px-3 text-sm" />
             </label>
             {actionError && <ErrorAlert>{actionError}</ErrorAlert>}
             <div className="flex justify-end gap-2">
-              <SecondaryButton onClick={() => setReviewingRequest(null)}>Cancel</SecondaryButton>
-              <PrimaryButton type="submit" disabled={isSaving}>{isSaving ? 'Approving…' : 'Approve and grant consent'}</PrimaryButton>
+              <SecondaryButton onClick={() => setReviewingRequest(null)}>إلغاء</SecondaryButton>
+              <PrimaryButton type="submit" disabled={isSaving}>{isSaving ? 'جارٍ اعتماد الطلب…' : 'الموافقة ومنح الإذن'}</PrimaryButton>
             </div>
           </form>
         </Modal>
       )}
+      {showEditModal && (
+        <Modal title="تعديل بيانات المريض" onClose={() => setShowEditModal(false)}>
+          <form className="grid gap-4 sm:grid-cols-2" onSubmit={(event) => void savePatient(event)}>
+            <EditField label="الاسم الكامل" required value={editForm.full_name} onChange={(value) => setEditForm({ ...editForm, full_name: value })} />
+            <EditField label="تاريخ الميلاد" type="date" required value={editForm.date_of_birth} onChange={(value) => setEditForm({ ...editForm, date_of_birth: value })} />
+            <EditField label="معرّف Vytrexa / المعرّف الوطني" value={editForm.vytrexa_uid} onChange={(value) => setEditForm({ ...editForm, vytrexa_uid: value })} />
+            <EditField label="رقم الهاتف" value={editForm.phone} onChange={(value) => setEditForm({ ...editForm, phone: value })} />
+            <label className="block">
+              <span className="mb-1.5 block text-sm font-semibold text-slate-700">الجنس</span>
+              <select value={editForm.gender} onChange={(event) => setEditForm({ ...editForm, gender: event.target.value })} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
+                <option value="">غير محدد</option><option value="female">أنثى</option><option value="male">ذكر</option><option value="other">أخرى</option>
+              </select>
+            </label>
+            <label className="block">
+              <span className="mb-1.5 block text-sm font-semibold text-slate-700">فصيلة الدم</span>
+              <select value={editForm.blood_type} onChange={(event) => setEditForm({ ...editForm, blood_type: event.target.value })} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
+                <option value="">غير محددة</option>{['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map((value) => <option key={value} value={value}>{value}</option>)}
+              </select>
+            </label>
+            <EditField label="الحساسية (افصل بينها بفواصل)" value={editForm.allergies} onChange={(value) => setEditForm({ ...editForm, allergies: value })} />
+            <EditField label="الأمراض المزمنة (افصل بينها بفواصل)" value={editForm.chronic_conditions} onChange={(value) => setEditForm({ ...editForm, chronic_conditions: value })} />
+            {actionError && <div className="sm:col-span-2"><ErrorAlert>{actionError}</ErrorAlert></div>}
+            <div className="flex flex-wrap justify-end gap-2 sm:col-span-2">
+              <SecondaryButton disabled={isSaving} onClick={() => setShowEditModal(false)}>إلغاء</SecondaryButton>
+              <PrimaryButton type="submit" disabled={isSaving}>حفظ البيانات</PrimaryButton>
+            </div>
+          </form>
+        </Modal>
+      )}
+      {unlinkingLink && (
+        <ConfirmationDialog
+          message={`سيُلغى ربط MRN ${unlinkingLink.local_mrn} بهذه المنشأة. تبقى هوية المريض والسجلات التاريخية محفوظة.`}
+          confirmLabel={isSaving ? 'جارٍ إلغاء الربط…' : 'إلغاء الربط'}
+          disabled={isSaving}
+          error={actionError}
+          onClose={() => setUnlinkingLink(null)}
+          onConfirm={() => void unlinkPatient()}
+        />
+      )}
+      {pendingPatientAction && (
+        <ConfirmationDialog
+          message={pendingPatientAction.message}
+          confirmLabel={isSaving ? 'جارٍ التنفيذ…' : 'تأكيد الإجراء'}
+          disabled={isSaving}
+          error={actionError}
+          onClose={() => setPendingPatientAction(null)}
+          onConfirm={() => void pendingPatientAction.run()}
+        />
+      )}
     </div>
+  )
+}
+
+function EditField({
+  label,
+  value,
+  onChange,
+  type = 'text',
+  required = false,
+}: {
+  label: string
+  value: string
+  onChange: (value: string) => void
+  type?: string
+  required?: boolean
+}) {
+  return (
+    <label className="block">
+      <span className="mb-1.5 block text-sm font-semibold text-slate-700">{label}</span>
+      <input type={type} required={required} value={value} onChange={(event) => onChange(event.target.value)} className="h-10 w-full rounded-xl border border-slate-200 px-3 text-sm" />
+    </label>
   )
 }
 
@@ -558,7 +723,7 @@ function TagList({ values, empty }: { values: string[]; empty: string }) {
 function ScopeChecklist() {
   return (
     <fieldset>
-      <legend className="mb-2 text-sm font-semibold text-slate-700">Access scope</legend>
+      <legend className="mb-2 text-sm font-semibold text-slate-700">نطاق الوصول</legend>
       <div className="grid gap-2 sm:grid-cols-2">
         {accessScopes.map(([scope, label]) => (
           <label key={scope} className="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2.5 text-sm text-slate-700">

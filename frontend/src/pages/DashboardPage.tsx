@@ -2,14 +2,7 @@ import { ArrowUpRight, BadgeCheck, Building2, KeyRound, UsersRound } from 'lucid
 import { Link } from 'react-router-dom'
 import { isNavigationItemAvailable, navigationItems } from '../config/navigation'
 import { useAuth } from '../context/AuthContext'
-
-const facilityTypeLabels: Record<string, string> = {
-  hq: 'Head office',
-  hospital: 'Hospital',
-  clinic: 'Clinic',
-  lab: 'Laboratory',
-  pharmacy: 'Pharmacy',
-}
+import { facilityTypeLabels, permissionLabels, roleLabel } from '../utils/labels'
 
 export function DashboardPage() {
   const auth = useAuth()
@@ -19,16 +12,16 @@ export function DashboardPage() {
   const permissionNames = Object.entries(auth.permissions)
     .filter(([, enabled]) => enabled)
     .map(([permission]) => permission)
-  const displayName = auth.user?.full_name?.trim().split(/\s+/)[0] ?? 'there'
+  const displayName = auth.user?.full_name?.trim().split(/\s+/)[0] ?? ''
 
   return (
     <div className="space-y-8">
       <section className="flex flex-col justify-between gap-5 rounded-3xl bg-gradient-to-br from-[#123b4b] via-[#145365] to-teal-800 p-6 text-white shadow-lg shadow-slate-900/10 sm:flex-row sm:items-end sm:p-9">
         <div className="max-w-2xl">
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-teal-200">Organization workspace</p>
-          <h1 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">Good day, {displayName}</h1>
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-teal-200">مساحة عمل المنشأة</p>
+          <h1 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">مرحبًا{displayName ? `، ${displayName}` : ''}</h1>
           <p className="mt-3 max-w-xl text-sm leading-6 text-teal-50/80">
-            Your healthcare workspace is ready. Use the organization selector to make sure you are working in the right facility.
+            مساحة عملك الصحية جاهزة. استخدم محدد المنشأة للتأكد من العمل في المنشأة الصحيحة.
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-3 rounded-2xl border border-white/15 bg-white/10 px-4 py-3 backdrop-blur">
@@ -37,12 +30,12 @@ export function DashboardPage() {
           </span>
           <div>
             <p className="max-w-56 truncate text-sm font-semibold">
-              {auth.activeOrganization?.name ?? 'Select an organization'}
+              {auth.activeOrganization?.name ?? 'اختر منشأة'}
             </p>
             <p className="mt-0.5 text-xs text-teal-100/70">
               {auth.activeOrganization
-                ? facilityTypeLabels[auth.activeOrganization.org_type] ?? auth.activeOrganization.org_type
-                : 'No active tenant'}
+                ? facilityTypeLabels[auth.activeOrganization.org_type] ?? 'منشأة'
+                : 'لا توجد منشأة نشطة'}
             </p>
           </div>
         </div>
@@ -50,39 +43,39 @@ export function DashboardPage() {
 
       {!auth.activeOrganization && auth.is_ministry_staff && (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-          Select an organization from the switcher above to open its tenant-scoped workspace.
+          اختر منشأة من القائمة أعلاه لفتح مساحة العمل الخاصة بها.
         </div>
       )}
 
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         <SummaryCard
           icon={BadgeCheck}
-          label="Active role"
-          value={auth.is_ministry_staff ? 'Ministry staff' : auth.roles[0] ?? 'Facility member'}
-          detail={auth.roles.length > 1 ? `+${auth.roles.length - 1} additional roles` : 'Current organization context'}
+          label="الدور النشط"
+          value={auth.is_ministry_staff ? 'موظف وزارة' : auth.roles[0] ? roleLabel(auth.roles[0]) : 'عضو منشأة'}
+          detail={auth.roles.length > 1 ? `وأدوار أخرى: ${auth.roles.length - 1}` : 'سياق المنشأة الحالية'}
         />
         <SummaryCard
           icon={KeyRound}
-          label="Permissions"
-          value={auth.is_ministry_staff ? 'Full ministry access' : `${permissionNames.length} granted`}
-          detail={auth.is_ministry_staff ? 'Elevated ministry account' : 'Effective permissions for this membership'}
+          label="الصلاحيات"
+          value={auth.is_ministry_staff ? 'وصول وزاري كامل' : `${permissionNames.length} ممنوحة`}
+          detail={auth.is_ministry_staff ? 'حساب بصلاحيات وزارية موسعة' : 'الصلاحيات الفعلية لهذه العضوية'}
         />
         <SummaryCard
           icon={UsersRound}
-          label="Organization memberships"
+          label="عضويات المنشآت"
           value={String(auth.organizations.length)}
-          detail={auth.organizations.length > 1 ? 'Available in the organization switcher' : 'Assigned facility'}
+          detail={auth.organizations.length > 1 ? 'متاحة عبر محدد المنشأة' : 'المنشأة المعيّنة'}
         />
       </section>
 
       <section>
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <p className="text-xs font-bold uppercase tracking-[0.18em] text-teal-700">Quick access</p>
-            <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">Your available modules</h2>
+            <p className="text-xs font-bold uppercase tracking-[0.18em] text-teal-700">وصول سريع</p>
+            <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">الوحدات المتاحة لك</h2>
           </div>
           <p className="text-sm text-slate-500">
-            {availableModules.length} {availableModules.length === 1 ? 'module' : 'modules'} available for this role
+            {availableModules.length} وحدة متاحة لهذا الدور
           </p>
         </div>
 
@@ -110,9 +103,9 @@ export function DashboardPage() {
           </div>
         ) : (
           <div className="mt-5 rounded-2xl border border-dashed border-slate-300 bg-white/70 px-6 py-10 text-center">
-            <p className="font-semibold text-slate-800">No modules available yet</p>
+            <p className="font-semibold text-slate-800">لا توجد وحدات متاحة حاليًا</p>
             <p className="mt-1 text-sm text-slate-500">
-              Ask your organization administrator to assign permissions or enable facility modules.
+              اطلب من مسؤول المنشأة منحك الصلاحيات أو تفعيل وحداتها.
             </p>
           </div>
         )}
@@ -121,24 +114,24 @@ export function DashboardPage() {
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-5">
           <div>
-            <h2 className="font-semibold text-slate-900">Access overview</h2>
-            <p className="mt-1 text-sm text-slate-500">Your effective access in the active organization.</p>
+            <h2 className="font-semibold text-slate-900">نظرة عامة على الوصول</h2>
+            <p className="mt-1 text-sm text-slate-500">صلاحياتك الفعلية في المنشأة النشطة.</p>
           </div>
           <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
-            {auth.membership_id ? `Membership #${auth.membership_id}` : auth.is_ministry_staff ? 'Ministry context' : 'No active membership'}
+            {auth.membership_id ? `العضوية رقم ${auth.membership_id}` : auth.is_ministry_staff ? 'سياق الوزارة' : 'لا توجد عضوية نشطة'}
           </span>
         </div>
         <div className="mt-4 flex flex-wrap gap-2">
           {auth.is_ministry_staff ? (
-            <span className="rounded-lg bg-teal-50 px-3 py-1.5 text-xs font-medium text-teal-800">Ministry staff access</span>
+            <span className="rounded-lg bg-teal-50 px-3 py-1.5 text-xs font-medium text-teal-800">وصول موظفي الوزارة</span>
           ) : permissionNames.length > 0 ? (
             permissionNames.slice(0, 12).map((permission) => (
               <span key={permission} className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-600">
-                {permission}
+                {permissionLabels[permission] ?? permission}
               </span>
             ))
           ) : (
-            <span className="text-sm text-slate-500">No granular permissions are assigned.</span>
+            <span className="text-sm text-slate-500">لم تُعيّن صلاحيات تفصيلية.</span>
           )}
         </div>
       </section>

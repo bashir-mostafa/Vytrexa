@@ -9,10 +9,10 @@ export function AccessDenied() {
         <LockKeyhole size={22} aria-hidden="true" />
       </div>
       <p className="mt-5 text-xs font-semibold uppercase tracking-[0.18em] text-amber-700">403</p>
-      <h1 className="mt-2 text-2xl font-semibold text-slate-900">Access denied</h1>
+      <h1 className="mt-2 text-2xl font-semibold text-slate-900">تم رفض الوصول</h1>
       <p className="mt-2 leading-7 text-slate-600">
-        Your account does not have permission to view this area in the active organization.
-        Contact your organization administrator if you need access.
+        لا يملك حسابك صلاحية عرض هذه الصفحة في المنشأة الحالية.
+        تواصل مع مسؤول المنشأة إذا كنت بحاجة إلى الوصول.
       </p>
     </section>
   )

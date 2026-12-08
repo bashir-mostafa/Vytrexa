@@ -38,6 +38,7 @@ CREATE TABLE app_user (
   password VARCHAR(128) NOT NULL,
   last_login TIMESTAMPTZ,
   is_ministry_staff BOOLEAN NOT NULL DEFAULT false,
+  is_superuser BOOLEAN NOT NULL DEFAULT false,
   is_active BOOLEAN NOT NULL DEFAULT true,
   deleted_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
@@ -673,6 +674,116 @@ CREATE POLICY policy_organization_context_select ON organization FOR SELECT
     )
   );
 
+CREATE POLICY policy_organization_ministry_insert ON organization FOR INSERT
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM app_user
+      WHERE app_user.id =
+        (SELECT COALESCE(NULLIF(current_setting('custom.app.current_user_id', true), '')::bigint, -1))
+        AND app_user.is_ministry_staff = true
+        AND app_user.is_active = true
+        AND app_user.deleted_at IS NULL
+    )
+  );
+
+CREATE POLICY policy_organization_ministry_update ON organization FOR UPDATE
+  USING (
+    EXISTS (
+      SELECT 1 FROM app_user
+      WHERE app_user.id =
+        (SELECT COALESCE(NULLIF(current_setting('custom.app.current_user_id', true), '')::bigint, -1))
+        AND app_user.is_ministry_staff = true
+        AND app_user.is_active = true
+        AND app_user.deleted_at IS NULL
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM app_user
+      WHERE app_user.id =
+        (SELECT COALESCE(NULLIF(current_setting('custom.app.current_user_id', true), '')::bigint, -1))
+        AND app_user.is_ministry_staff = true
+        AND app_user.is_active = true
+        AND app_user.deleted_at IS NULL
+    )
+  );
+
+CREATE POLICY policy_organization_admin_insert ON organization FOR INSERT
+  WITH CHECK (
+    parent_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+    AND EXISTS (
+      SELECT 1
+      FROM membership
+      WHERE membership.organization_id =
+        (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+        AND membership.user_id =
+          (SELECT COALESCE(NULLIF(current_setting('custom.app.current_user_id', true), '')::bigint, -1))
+        AND membership.is_active = true
+        AND membership.deleted_at IS NULL
+        AND (
+          COALESCE(membership.extra_permissions->>'organizations.manage', 'false') = 'true'
+          OR EXISTS (
+            SELECT 1
+            FROM membership_group
+            JOIN permission_group ON permission_group.id = membership_group.permission_group_id
+            WHERE membership_group.membership_id = membership.id
+              AND permission_group.deleted_at IS NULL
+              AND COALESCE(permission_group.permissions->>'organizations.manage', 'false') = 'true'
+          )
+        )
+    )
+  );
+
+CREATE POLICY policy_organization_admin_update ON organization FOR UPDATE
+  USING (
+    id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+    AND EXISTS (
+      SELECT 1
+      FROM membership
+      WHERE membership.organization_id =
+        (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+        AND membership.user_id =
+          (SELECT COALESCE(NULLIF(current_setting('custom.app.current_user_id', true), '')::bigint, -1))
+        AND membership.is_active = true
+        AND membership.deleted_at IS NULL
+        AND (
+          COALESCE(membership.extra_permissions->>'organizations.manage', 'false') = 'true'
+          OR EXISTS (
+            SELECT 1
+            FROM membership_group
+            JOIN permission_group ON permission_group.id = membership_group.permission_group_id
+            WHERE membership_group.membership_id = membership.id
+              AND permission_group.deleted_at IS NULL
+              AND COALESCE(permission_group.permissions->>'organizations.manage', 'false') = 'true'
+          )
+        )
+    )
+  )
+  WITH CHECK (
+    id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+    AND EXISTS (
+      SELECT 1
+      FROM membership
+      WHERE membership.organization_id =
+        (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+        AND membership.user_id =
+          (SELECT COALESCE(NULLIF(current_setting('custom.app.current_user_id', true), '')::bigint, -1))
+        AND membership.is_active = true
+        AND membership.deleted_at IS NULL
+        AND (
+          COALESCE(membership.extra_permissions->>'organizations.manage', 'false') = 'true'
+          OR EXISTS (
+            SELECT 1
+            FROM membership_group
+            JOIN permission_group ON permission_group.id = membership_group.permission_group_id
+            WHERE membership_group.membership_id = membership.id
+              AND permission_group.deleted_at IS NULL
+              AND COALESCE(permission_group.permissions->>'organizations.manage', 'false') = 'true'
+          )
+        )
+    )
+  );
+
 CREATE POLICY policy_department_select ON department FOR SELECT
   USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
@@ -682,6 +793,125 @@ CREATE POLICY policy_department_insert ON department FOR INSERT
 CREATE POLICY policy_department_update ON department FOR UPDATE
   USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)))
   WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
+
+CREATE POLICY policy_department_ministry_select ON department FOR SELECT
+  USING (
+    EXISTS (
+      SELECT 1 FROM app_user
+      WHERE app_user.id =
+        (SELECT COALESCE(NULLIF(current_setting('custom.app.current_user_id', true), '')::bigint, -1))
+        AND app_user.is_ministry_staff = true
+        AND app_user.is_active = true
+        AND app_user.deleted_at IS NULL
+    )
+  );
+
+CREATE POLICY policy_department_ministry_insert ON department FOR INSERT
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM app_user
+      WHERE app_user.id =
+        (SELECT COALESCE(NULLIF(current_setting('custom.app.current_user_id', true), '')::bigint, -1))
+        AND app_user.is_ministry_staff = true
+        AND app_user.is_active = true
+        AND app_user.deleted_at IS NULL
+    )
+  );
+
+CREATE POLICY policy_department_ministry_update ON department FOR UPDATE
+  USING (
+    EXISTS (
+      SELECT 1 FROM app_user
+      WHERE app_user.id =
+        (SELECT COALESCE(NULLIF(current_setting('custom.app.current_user_id', true), '')::bigint, -1))
+        AND app_user.is_ministry_staff = true
+        AND app_user.is_active = true
+        AND app_user.deleted_at IS NULL
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM app_user
+      WHERE app_user.id =
+        (SELECT COALESCE(NULLIF(current_setting('custom.app.current_user_id', true), '')::bigint, -1))
+        AND app_user.is_ministry_staff = true
+        AND app_user.is_active = true
+        AND app_user.deleted_at IS NULL
+    )
+  );
+
+CREATE POLICY policy_department_admin_insert ON department FOR INSERT
+  WITH CHECK (
+    organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+    AND EXISTS (
+      SELECT 1 FROM membership
+      WHERE membership.organization_id =
+        (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+        AND membership.user_id =
+          (SELECT COALESCE(NULLIF(current_setting('custom.app.current_user_id', true), '')::bigint, -1))
+        AND membership.is_active = true
+        AND membership.deleted_at IS NULL
+        AND (
+          COALESCE(membership.extra_permissions->>'departments.manage', 'false') = 'true'
+          OR EXISTS (
+            SELECT 1
+            FROM membership_group
+            JOIN permission_group ON permission_group.id = membership_group.permission_group_id
+            WHERE membership_group.membership_id = membership.id
+              AND permission_group.deleted_at IS NULL
+              AND COALESCE(permission_group.permissions->>'departments.manage', 'false') = 'true'
+          )
+        )
+    )
+  );
+
+CREATE POLICY policy_department_admin_update ON department FOR UPDATE
+  USING (
+    organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+    AND EXISTS (
+      SELECT 1 FROM membership
+      WHERE membership.organization_id =
+        (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+        AND membership.user_id =
+          (SELECT COALESCE(NULLIF(current_setting('custom.app.current_user_id', true), '')::bigint, -1))
+        AND membership.is_active = true
+        AND membership.deleted_at IS NULL
+        AND (
+          COALESCE(membership.extra_permissions->>'departments.manage', 'false') = 'true'
+          OR EXISTS (
+            SELECT 1
+            FROM membership_group
+            JOIN permission_group ON permission_group.id = membership_group.permission_group_id
+            WHERE membership_group.membership_id = membership.id
+              AND permission_group.deleted_at IS NULL
+              AND COALESCE(permission_group.permissions->>'departments.manage', 'false') = 'true'
+          )
+        )
+    )
+  )
+  WITH CHECK (
+    organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+    AND EXISTS (
+      SELECT 1 FROM membership
+      WHERE membership.organization_id =
+        (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+        AND membership.user_id =
+          (SELECT COALESCE(NULLIF(current_setting('custom.app.current_user_id', true), '')::bigint, -1))
+        AND membership.is_active = true
+        AND membership.deleted_at IS NULL
+        AND (
+          COALESCE(membership.extra_permissions->>'departments.manage', 'false') = 'true'
+          OR EXISTS (
+            SELECT 1
+            FROM membership_group
+            JOIN permission_group ON permission_group.id = membership_group.permission_group_id
+            WHERE membership_group.membership_id = membership.id
+              AND permission_group.deleted_at IS NULL
+              AND COALESCE(permission_group.permissions->>'departments.manage', 'false') = 'true'
+          )
+        )
+    )
+  );
 
 CREATE POLICY policy_patient_select ON patient FOR SELECT
   USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));

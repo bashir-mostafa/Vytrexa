@@ -1,7 +1,7 @@
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import viewsets
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
@@ -66,9 +66,15 @@ class ClinicalAuditMixin:
         if instance.organization_id != current_tenant_id(self.request):
             raise PermissionDenied('Clinical records can only be modified by their owning organization.')
 
+    def ensure_open_encounter(self, encounter):
+        if encounter.status in ('completed', 'cancelled'):
+            raise ValidationError('Finalized or cancelled encounters cannot be changed.')
+
     @transaction.atomic
     def perform_destroy(self, instance):
         self.ensure_local_write(instance)
+        if instance.status in ('completed', 'cancelled'):
+            raise ValidationError('Finalized or cancelled encounters cannot be deleted.')
         instance.deleted_at = timezone.now()
         instance.save(update_fields=['deleted_at', 'updated_at'])
         self.audit('DELETE', instance)
@@ -103,6 +109,7 @@ class EncounterViewSet(ClinicalAuditMixin, viewsets.ModelViewSet):
     @transaction.atomic
     def perform_update(self, serializer):
         self.ensure_local_write(serializer.instance)
+        self.ensure_open_encounter(serializer.instance)
         patient = serializer.validated_data.get('patient', serializer.instance.patient)
         self.ensure_patient_access(patient.pk, current_tenant_id(self.request))
         encounter = serializer.save()
@@ -112,10 +119,25 @@ class EncounterViewSet(ClinicalAuditMixin, viewsets.ModelViewSet):
 class ClinicalChildViewSet(ClinicalAuditMixin, viewsets.ModelViewSet):
     model = None
 
+    def ensure_child_mutable(self, instance, validated_data=None):
+        self.ensure_open_encounter(instance.encounter)
+        validated_data = validated_data or {}
+        if isinstance(instance, Prescription):
+            if instance.status != 'active':
+                raise ValidationError('Only active, undispensed prescriptions can be changed.')
+            if validated_data.get('status', 'active') not in ('active', 'cancelled'):
+                raise ValidationError({'status': 'Prescription status can only be cancelled here; dispensing updates it.'})
+        elif isinstance(instance, ClinicalOrder):
+            if instance.status != 'pending':
+                raise ValidationError('Only pending clinical orders can be changed.')
+            if validated_data.get('status', 'pending') not in ('pending', 'cancelled'):
+                raise ValidationError({'status': 'Clinical order status is managed by its fulfillment workflow.'})
+
     @transaction.atomic
     def perform_create(self, serializer):
         tenant_id = current_tenant_id(self.request)
         encounter = serializer.validated_data['encounter']
+        self.ensure_open_encounter(encounter)
         self.ensure_patient_access(encounter.patient_id, tenant_id)
         child = serializer.save(
             organization_id=tenant_id,
@@ -127,7 +149,9 @@ class ClinicalChildViewSet(ClinicalAuditMixin, viewsets.ModelViewSet):
     @transaction.atomic
     def perform_update(self, serializer):
         self.ensure_local_write(serializer.instance)
+        self.ensure_child_mutable(serializer.instance, serializer.validated_data)
         encounter = serializer.validated_data.get('encounter', serializer.instance.encounter)
+        self.ensure_open_encounter(encounter)
         if encounter.organization_id != current_tenant_id(self.request):
             raise PermissionDenied('Encounter must belong to the current organization.')
         self.ensure_patient_access(encounter.patient_id, current_tenant_id(self.request))
@@ -135,6 +159,12 @@ class ClinicalChildViewSet(ClinicalAuditMixin, viewsets.ModelViewSet):
             patient_id=encounter.patient_id,
         )
         self.audit('UPDATE', child)
+
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        self.ensure_local_write(instance)
+        self.ensure_child_mutable(instance)
+        super().perform_destroy(instance)
 
 
 class DiagnosisViewSet(ClinicalChildViewSet):

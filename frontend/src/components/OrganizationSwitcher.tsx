@@ -2,14 +2,7 @@ import { Building2, ChevronDown } from 'lucide-react'
 import { useState } from 'react'
 import { getApiErrorMessage } from '../api/client'
 import { useAuth } from '../context/AuthContext'
-
-const organizationTypeLabels: Record<string, string> = {
-  hq: 'Head office',
-  hospital: 'Hospital',
-  clinic: 'Clinic',
-  lab: 'Laboratory',
-  pharmacy: 'Pharmacy',
-}
+import { facilityTypeLabels } from '../utils/labels'
 
 export function OrganizationSwitcher() {
   const {
@@ -17,6 +10,7 @@ export function OrganizationSwitcher() {
     active_organization_id,
     is_ministry_staff,
     organizations,
+    user,
     switchOrganization,
   } = useAuth()
   const [isSwitching, setIsSwitching] = useState(false)
@@ -37,27 +31,45 @@ export function OrganizationSwitcher() {
     }
   }
 
-  const canSwitch = organizations.length > 1 || is_ministry_staff
+  const activeMemberships = user?.memberships.filter(
+    (membership) => membership.is_active,
+  ) ?? []
+  const switchableOrganizations = is_ministry_staff
+    ? organizations.filter((organization) =>
+        activeMemberships.some((membership) => membership.organization === organization.id),
+      )
+    : organizations
+  const ministryWithoutFacilityMembership = is_ministry_staff && activeMemberships.length === 0
+  const canSwitch = switchableOrganizations.length > 1
+
+  if (ministryWithoutFacilityMembership) {
+    return (
+      <div className="flex min-h-11 items-center gap-2 rounded-xl border border-indigo-100 bg-indigo-50 px-3 text-sm font-semibold text-indigo-900">
+        <Building2 size={17} aria-hidden="true" />
+        بوابة الوزارة · لا توجد منشأة محددة
+      </div>
+    )
+  }
 
   return (
-    <div className="relative min-w-0">
-      <label className="sr-only" htmlFor="active-organization">Active organization</label>
+    <div className="relative w-full min-w-0 max-w-[22rem]">
+      <label className="sr-only" htmlFor="active-organization">المنشأة الحالية</label>
       <div className="relative flex items-center">
         <Building2 className="pointer-events-none absolute start-3 text-teal-700" size={17} aria-hidden="true" />
         <select
           id="active-organization"
           value={active_organization_id ?? ''}
-          disabled={!canSwitch || isSwitching || organizations.length === 0}
+          disabled={!canSwitch || isSwitching || switchableOrganizations.length === 0}
           onChange={(event) => void handleChange(event.target.value)}
-          className="h-11 max-w-[min(70vw,22rem)] appearance-none rounded-xl border border-slate-200 bg-white ps-10 pe-10 text-sm font-semibold text-slate-800 shadow-sm outline-none transition hover:border-teal-300 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500"
+          className="h-11 w-full min-w-0 appearance-none rounded-xl border border-slate-200 bg-white ps-10 pe-10 text-sm font-semibold text-slate-800 shadow-sm outline-none transition hover:border-teal-300 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500"
           aria-describedby={error ? 'organization-switch-error' : undefined}
         >
-          {organizations.length === 0 && (
-            <option value="">No organization selected</option>
+          {switchableOrganizations.length === 0 && (
+            <option value="">لم يتم اختيار منشأة</option>
           )}
-          {organizations.map((organization) => (
+          {switchableOrganizations.map((organization) => (
             <option key={organization.id} value={organization.id}>
-              {organization.name} · {organizationTypeLabels[organization.org_type] ?? organization.org_type}
+              {organization.name} · {facilityTypeLabels[organization.org_type] ?? 'منشأة'}
             </option>
           ))}
         </select>
@@ -67,14 +79,14 @@ export function OrganizationSwitcher() {
         )}
       </div>
       {error && (
-        <p id="organization-switch-error" className="absolute start-0 top-full z-30 mt-1 w-72 rounded-lg border border-rose-200 bg-white p-2 text-xs text-rose-700 shadow-lg">
+        <p id="organization-switch-error" className="absolute start-0 top-full z-30 mt-1 w-72 max-w-[calc(100vw-2rem)] rounded-lg border border-rose-200 bg-white p-2 text-xs text-rose-700 shadow-lg">
           {error}
         </p>
       )}
       {activeOrganization && (
         <p className="mt-1 truncate ps-1 text-[11px] text-slate-500">
-          {organizationTypeLabels[activeOrganization.org_type] ?? activeOrganization.org_type}
-          {activeOrganization.is_primary ? ' · Primary facility' : ''}
+          {facilityTypeLabels[activeOrganization.org_type] ?? 'منشأة'}
+          {activeOrganization.is_primary ? ' · المنشأة الرئيسية' : ''}
         </p>
       )}
     </div>

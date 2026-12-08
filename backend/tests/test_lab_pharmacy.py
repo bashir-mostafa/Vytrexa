@@ -242,6 +242,65 @@ def test_lab_result_submission_verification_and_order_completion(fulfillment_wor
     assert LabResult.all_objects.get(pk=result.data['id']).clinical_order_id == order.pk
 
 
+def test_preliminary_lab_results_can_be_edited_and_soft_deleted(fulfillment_world):
+    lab_org, lab_user, lab_department, _, _, _ = fulfillment_world
+    patient = create_patient()
+    create_local_link(lab_org, lab_user, patient, 'LAB-LOCAL-EDIT')
+    _, order, _ = create_order_and_prescription(
+        lab_org, lab_user, lab_department, patient, 'preliminary-edit'
+    )
+    client = api_for(lab_user)
+    created = submit_lab_result(client, lab_org, order, result_value='100')
+    assert created.status_code == 201, created.data
+
+    updated = client.patch(
+        f"/api/diagnostics/results/{created.data['id']}/",
+        {'result_value': '102', 'interpretation': 'Reviewed before verification'},
+        format='json',
+        **tenant_headers(lab_org),
+    )
+    assert updated.status_code == 200, updated.data
+    assert updated.data['result_value'] == '102'
+    assert updated.data['status'] == 'preliminary'
+    assert AuditLog.objects.filter(
+        organization_id=lab_org.pk,
+        resource='lab_result',
+        resource_id=str(created.data['id']),
+        action='UPDATE',
+    ).exists()
+
+    removed = client.delete(
+        f"/api/diagnostics/results/{created.data['id']}/",
+        **tenant_headers(lab_org),
+    )
+    assert removed.status_code == 204
+    result = LabResult.all_objects.get(pk=created.data['id'])
+    assert result.deleted_at is not None
+    assert ClinicalOrder.all_objects.get(pk=order.pk).status == 'pending'
+
+    final_candidate = submit_lab_result(client, lab_org, order, result_value='99')
+    assert final_candidate.status_code == 201, final_candidate.data
+    verified = client.post(
+        f"/api/diagnostics/results/{final_candidate.data['id']}/verify/",
+        {},
+        format='json',
+        **tenant_headers(lab_org),
+    )
+    assert verified.status_code == 200, verified.data
+    rejected_update = client.patch(
+        f"/api/diagnostics/results/{final_candidate.data['id']}/",
+        {'result_value': '101'},
+        format='json',
+        **tenant_headers(lab_org),
+    )
+    rejected_delete = client.delete(
+        f"/api/diagnostics/results/{final_candidate.data['id']}/",
+        **tenant_headers(lab_org),
+    )
+    assert rejected_update.status_code == 400
+    assert rejected_delete.status_code == 400
+
+
 def test_cross_tenant_consent_fulfillment_and_dispensing_rules(fulfillment_world):
     lab_org, lab_user, _, clinic_org, clinic_user, clinic_department = fulfillment_world
     patient = create_patient()

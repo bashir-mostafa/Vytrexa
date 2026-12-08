@@ -18,6 +18,8 @@ class LabResultViewSet(
     mixins.CreateModelMixin,
     mixins.ListModelMixin,
     mixins.RetrieveModelMixin,
+    mixins.UpdateModelMixin,
+    mixins.DestroyModelMixin,
     viewsets.GenericViewSet,
 ):
     queryset = LabResult.all_objects.all()
@@ -29,6 +31,9 @@ class LabResultViewSet(
         'list': 'lab.view',
         'retrieve': 'lab.view',
         'create': 'lab.create',
+        'update': 'lab.verify',
+        'partial_update': 'lab.verify',
+        'destroy': 'lab.verify',
         'verify': 'lab.verify',
         'amend': 'lab.verify',
     }
@@ -111,13 +116,38 @@ class LabResultViewSet(
         return result
 
     def _sync_order_status(self, order):
-        has_preliminary_results = LabResult.all_objects.filter(
+        results = LabResult.all_objects.filter(
             clinical_order_id=order.pk,
             deleted_at__isnull=True,
-            status='preliminary',
-        ).exists()
-        order.status = 'in_progress' if has_preliminary_results else 'completed'
+        )
+        if not results.exists():
+            order.status = 'pending'
+        elif results.filter(status='preliminary').exists():
+            order.status = 'in_progress'
+        else:
+            order.status = 'completed'
         order.save(update_fields=['status', 'updated_at'])
+
+    @transaction.atomic
+    def perform_update(self, serializer):
+        result = self._get_owned_result(serializer.instance.pk)
+        if result.status != 'preliminary':
+            raise ValidationError({'status': 'Only preliminary results can be edited.'})
+        result = serializer.save()
+        order = ClinicalOrder.all_objects.select_for_update().get(pk=result.clinical_order_id)
+        self._sync_order_status(order)
+        self.audit('UPDATE', result, metadata={'change': 'edited_preliminary'})
+
+    @transaction.atomic
+    def perform_destroy(self, result):
+        result = self._get_owned_result(result.pk)
+        if result.status != 'preliminary':
+            raise ValidationError({'status': 'Only preliminary results can be removed.'})
+        result.deleted_at = timezone.now()
+        result.save(update_fields=['deleted_at', 'updated_at'])
+        order = ClinicalOrder.all_objects.select_for_update().get(pk=result.clinical_order_id)
+        self._sync_order_status(order)
+        self.audit('DELETE', result, metadata={'change': 'removed_preliminary'})
 
     @action(detail=True, methods=['post'])
     @transaction.atomic

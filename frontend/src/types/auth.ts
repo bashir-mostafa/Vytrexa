@@ -27,10 +27,14 @@ export interface OrganizationInfo {
   id: number
   name: string
   org_type: 'hq' | 'hospital' | 'clinic' | 'lab' | 'pharmacy' | string
+  parent_id: number | null
+  parent_name: string | null
+  parent_type: string | null
   enabled_modules: Record<string, boolean>
   membership_id: number | null
   is_primary: boolean
   is_active: boolean
+  organization_is_active: boolean
 }
 
 export interface MeResponse {

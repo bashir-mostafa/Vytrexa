@@ -94,6 +94,8 @@ class MasterPatientViewSet(PatientAuditMixin, PermissionByActionMixin, viewsets.
             deleted_at__isnull=True,
             merged_into__isnull=True,
         )
+        if current_tenant_id(self.request) is None:
+            return queryset.none()
         search = self.request.query_params.get('search')
         if search:
             queryset = queryset.filter(
@@ -102,6 +104,15 @@ class MasterPatientViewSet(PatientAuditMixin, PermissionByActionMixin, viewsets.
                 | Q(phone__icontains=search)
             )
         return queryset
+
+    def ensure_local_link(self, patient):
+        tenant_id = current_tenant_id(self.request)
+        if tenant_id is None or not PatientLink.all_objects.filter(
+            patient_id=patient.pk,
+            organization_id=tenant_id,
+            deleted_at__isnull=True,
+        ).exists():
+            raise PermissionDenied('Patient identity can only be changed by an organization linked to the patient.')
 
     @transaction.atomic
     def perform_create(self, serializer):
@@ -116,11 +127,13 @@ class MasterPatientViewSet(PatientAuditMixin, PermissionByActionMixin, viewsets.
 
     @transaction.atomic
     def perform_update(self, serializer):
+        self.ensure_local_link(serializer.instance)
         patient = serializer.save()
         self.audit('UPDATE', self.audit_resource, patient)
 
     @transaction.atomic
     def perform_destroy(self, instance):
+        self.ensure_local_link(instance)
         instance.is_active = False
         instance.deleted_at = timezone.now()
         instance.save(update_fields=['is_active', 'deleted_at', 'updated_at'])

@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import axios from 'axios'
-import { Check, FlaskConical, Plus } from 'lucide-react'
+import { Check, FlaskConical, Pencil, Plus, Trash2 } from 'lucide-react'
 import { apiClient, getApiErrorMessage } from '../../api/client'
 import { AccessGatePrompt } from '../../components/PatientAccessActions'
 import {
+  ConfirmationDialog,
   EmptyState,
   ErrorAlert,
+  Modal,
   PageHeader,
   Panel,
   PrimaryButton,
+  SecondaryButton,
   StatusBadge,
   SuccessAlert,
 } from '../../components/OperationalUI'
@@ -49,6 +52,10 @@ export function DiagnosticsPage() {
   const [success, setSuccess] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [editingResult, setEditingResult] = useState<LabResult | null>(null)
+  const [editForm, setEditForm] = useState<Omit<ResultForm, 'clinical_order'>>(emptyForm)
+  const [deletingResult, setDeletingResult] = useState<LabResult | null>(null)
+  const [verifyingResult, setVerifyingResult] = useState<LabResult | null>(null)
 
   const loadData = useCallback(async () => {
     setLoading(true)
@@ -99,13 +106,13 @@ export function DiagnosticsPage() {
         clinical_order: Number(form.clinical_order),
       })
       setForm(emptyForm)
-      setSuccess('The result was submitted for verification.')
+      setSuccess('تم إرسال النتيجة للتحقق منها.')
       await loadData()
     } catch (error) {
       if (axios.isAxiosError(error) && error.response?.status === 403) {
         const order = orders.find((item) => item.id === Number(form.clinical_order))
         setAccessPatientId(order?.patient ?? null)
-        setActionError('You do not have permission or patient access to submit this result.')
+        setActionError('ليست لديك صلاحية أو إذن للوصول إلى المريض وإرسال هذه النتيجة.')
       } else {
         setActionError(getApiErrorMessage(error))
       }
@@ -120,7 +127,8 @@ export function DiagnosticsPage() {
     setSuccess('')
     try {
       await apiClient.post(`/api/diagnostics/results/${resultId}/verify/`)
-      setSuccess('The result was verified.')
+      setVerifyingResult(null)
+      setSuccess('تم التحقق من النتيجة.')
       await loadData()
     } catch (error) {
       setActionError(getApiErrorMessage(error))
@@ -129,13 +137,71 @@ export function DiagnosticsPage() {
     }
   }
 
+  function startEditingResult(result: LabResult) {
+    setEditingResult(result)
+    setEditForm({
+      result_value: result.result_value,
+      unit: result.unit,
+      reference_range: result.reference_range,
+      is_abnormal: result.is_abnormal,
+      is_critical: result.is_critical,
+      interpretation: result.interpretation,
+    })
+    setActionError('')
+  }
+
+  async function saveResultEdit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!editingResult) return
+    setSaving(true)
+    setActionError('')
+    setSuccess('')
+    try {
+      await apiClient.patch(`/api/diagnostics/results/${editingResult.id}/`, editForm)
+      setEditingResult(null)
+      setSuccess('تم تحديث النتيجة الأولية.')
+      await loadData()
+    } catch (error) {
+      if (axios.isAxiosError(error) && error.response?.status === 403) {
+        setAccessPatientId(editingResult.patient)
+        setActionError('ليست لديك صلاحية أو إذن للوصول إلى المريض وتعديل هذه النتيجة.')
+      } else {
+        setActionError(getApiErrorMessage(error))
+      }
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function removeResult() {
+    if (!deletingResult) return
+    setSaving(true)
+    setActionError('')
+    setSuccess('')
+    try {
+      await apiClient.delete(`/api/diagnostics/results/${deletingResult.id}/`)
+      setDeletingResult(null)
+      setSuccess('تم حذف النتيجة الأولية من العرض.')
+      await loadData()
+    } catch (error) {
+      if (axios.isAxiosError(error) && error.response?.status === 403) {
+        setAccessPatientId(deletingResult.patient)
+        setActionError('ليست لديك صلاحية أو إذن للوصول إلى المريض وحذف هذه النتيجة.')
+      } else {
+        setActionError(getApiErrorMessage(error))
+      }
+    } finally {
+      setSaving(false)
+    }
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Diagnostics"
-        title="Laboratory results"
-        description="Review lab orders, record results, and verify preliminary findings."
-        action={<span className="inline-flex items-center gap-2 rounded-full bg-teal-50 px-3 py-2 text-xs font-semibold text-teal-800"><FlaskConical size={15} /> Lab workspace</span>}
+        eyebrow="التشخيص"
+        title="نتائج المختبر"
+        description="راجع طلبات المختبر، وسجّل النتائج، وتحقق من النتائج الأولية."
+        action={<span className="inline-flex items-center gap-2 rounded-full bg-teal-50 px-3 py-2 text-xs font-semibold text-teal-800"><FlaskConical size={15} /> مساحة عمل المختبر</span>}
       />
 
       {loadError && <ErrorAlert>{loadError}</ErrorAlert>}
@@ -144,50 +210,50 @@ export function DiagnosticsPage() {
       {accessPatientId !== null && <AccessGatePrompt patientId={accessPatientId} />}
 
       {canCreate && (
-        <Panel title="Submit a lab result" description="New results begin as preliminary and require verification.">
+        <Panel title="إرسال نتيجة مختبر" description="تُسجّل النتائج الجديدة كأولية وتتطلب التحقق منها.">
           <form className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" onSubmit={(event) => void submitResult(event)}>
             <label className="block sm:col-span-2">
-              <span className="mb-1.5 block text-sm font-semibold text-slate-700">Lab order</span>
+              <span className="mb-1.5 block text-sm font-semibold text-slate-700">طلب المختبر</span>
               <select
                 required
                 value={form.clinical_order}
                 onChange={(event) => setForm({ ...form, clinical_order: event.target.value })}
                 className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"
               >
-                <option value="">Select an open lab order</option>
+                <option value="">اختر طلب مختبر مفتوحًا</option>
                 {pendingOrders.map((order) => (
                   <option key={order.id} value={order.id}>#{order.id} · {order.test_name} · Patient #{order.patient}</option>
                 ))}
               </select>
             </label>
-            <Field label="Result value" required value={form.result_value} onChange={(value) => setForm({ ...form, result_value: value })} />
-            <Field label="Unit" value={form.unit} onChange={(value) => setForm({ ...form, unit: value })} />
-            <Field label="Reference range" value={form.reference_range} onChange={(value) => setForm({ ...form, reference_range: value })} />
+            <Field label="قيمة النتيجة" required value={form.result_value} onChange={(value) => setForm({ ...form, result_value: value })} />
+            <Field label="الوحدة" value={form.unit} onChange={(value) => setForm({ ...form, unit: value })} />
+            <Field label="النطاق المرجعي" value={form.reference_range} onChange={(value) => setForm({ ...form, reference_range: value })} />
             <label className="flex items-center gap-2 self-end rounded-xl bg-slate-50 px-3 py-2.5 text-sm text-slate-700">
               <input type="checkbox" checked={form.is_abnormal} onChange={(event) => setForm({ ...form, is_abnormal: event.target.checked, is_critical: event.target.checked ? form.is_critical : false })} />
-              Abnormal
+              غير طبيعية
             </label>
             <label className="flex items-center gap-2 self-end rounded-xl bg-slate-50 px-3 py-2.5 text-sm text-slate-700">
               <input type="checkbox" checked={form.is_critical} disabled={!form.is_abnormal} onChange={(event) => setForm({ ...form, is_critical: event.target.checked })} />
-              Critical
+              حرجة
             </label>
             <label className="block sm:col-span-2 lg:col-span-3">
-              <span className="mb-1.5 block text-sm font-semibold text-slate-700">Interpretation</span>
+              <span className="mb-1.5 block text-sm font-semibold text-slate-700">التفسير</span>
               <textarea rows={2} value={form.interpretation} onChange={(event) => setForm({ ...form, interpretation: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
             </label>
             <div className="flex items-end">
-              <PrimaryButton type="submit" disabled={saving || pendingOrders.length === 0}><Plus size={15} />Submit result</PrimaryButton>
+              <PrimaryButton type="submit" disabled={saving || pendingOrders.length === 0}><Plus size={15} />إرسال النتيجة</PrimaryButton>
             </div>
           </form>
-          {pendingOrders.length === 0 && <p className="mt-3 text-xs text-slate-500">There are no pending lab orders available.</p>}
+          {pendingOrders.length === 0 && <p className="mt-3 text-xs text-slate-500">لا توجد طلبات مختبر معلّقة متاحة.</p>}
         </Panel>
       )}
 
-      <Panel title="Lab order register" description="Results and verification state are grouped by the originating order.">
+      <Panel title="سجل طلبات المختبر" description="تُعرض النتائج وحالة التحقق ضمن الطلب الأصلي.">
         {loading ? (
-          <p className="py-8 text-center text-sm text-slate-500">Loading lab records…</p>
+          <p className="py-8 text-center text-sm text-slate-500">جارٍ تحميل سجلات المختبر…</p>
         ) : orders.length === 0 ? (
-          <EmptyState title="No lab orders" description="Laboratory orders from clinical encounters will appear here." />
+          <EmptyState title="لا توجد طلبات مختبر" description="ستظهر هنا طلبات المختبر المرتبطة بالزيارات السريرية." />
         ) : (
           <div className="space-y-3">
             {orders.map((order) => {
@@ -197,12 +263,12 @@ export function DiagnosticsPage() {
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <p className="font-semibold text-slate-900">{order.test_name}</p>
-                      <p className="mt-1 text-xs text-slate-500">Order #{order.id} · Patient #{order.patient} · Encounter #{order.encounter}{order.loinc_code ? ` · LOINC ${order.loinc_code}` : ''}</p>
+                      <p className="mt-1 text-xs text-slate-500">الطلب رقم {order.id} · المريض رقم {order.patient} · الزيارة رقم {order.encounter}{order.loinc_code ? ` · LOINC ${order.loinc_code}` : ''}</p>
                     </div>
                     <StatusBadge value={order.status} />
                   </div>
                   {orderResults.length === 0 ? (
-                    <p className="mt-3 text-sm text-slate-500">No result recorded.</p>
+                    <p className="mt-3 text-sm text-slate-500">لم تُسجل نتيجة.</p>
                   ) : (
                     <div className="mt-4 space-y-2 border-t border-slate-100 pt-4">
                       {orderResults.map((result) => (
@@ -210,16 +276,20 @@ export function DiagnosticsPage() {
                           <div>
                             <p className="font-semibold text-slate-800">{result.result_value}{result.unit ? ` ${result.unit}` : ''}</p>
                             <p className="mt-1 text-xs text-slate-500">
-                              {result.reference_range ? `Reference ${result.reference_range} · ` : ''}{formatDateTime(result.reported_at)}
+                              {result.reference_range ? `النطاق المرجعي ${result.reference_range} · ` : ''}{formatDateTime(result.reported_at)}
                             </p>
                             {result.interpretation && <p className="mt-1 text-sm text-slate-600">{result.interpretation}</p>}
                           </div>
                           <div className="flex flex-wrap items-center gap-2">
                             {result.is_abnormal && <StatusBadge value="urgent" />}
-                            {result.is_critical && <span className="rounded-full bg-rose-100 px-2.5 py-1 text-[11px] font-bold text-rose-800">Critical</span>}
+                            {result.is_critical && <span className="rounded-full bg-rose-100 px-2.5 py-1 text-[11px] font-bold text-rose-800">حرجة</span>}
                             <StatusBadge value={result.status} />
                             {canVerify && result.status === 'preliminary' && (
-                              <PrimaryButton disabled={saving} onClick={() => void verifyResult(result.id)}><Check size={15} />Verify</PrimaryButton>
+                              <>
+                                <SecondaryButton disabled={saving} onClick={() => startEditingResult(result)}><Pencil size={14} />تعديل</SecondaryButton>
+                                <SecondaryButton disabled={saving} onClick={() => setDeletingResult(result)} className="text-rose-700"><Trash2 size={14} />حذف</SecondaryButton>
+                                <PrimaryButton disabled={saving} onClick={() => setVerifyingResult(result)}><Check size={15} />تحقق</PrimaryButton>
+                              </>
                             )}
                           </div>
                         </div>
@@ -232,6 +302,52 @@ export function DiagnosticsPage() {
           </div>
         )}
       </Panel>
+      {editingResult && (
+        <Modal title="تعديل نتيجة أولية" onClose={() => setEditingResult(null)}>
+          <form className="grid gap-4 sm:grid-cols-2" onSubmit={(event) => void saveResultEdit(event)}>
+            <Field label="قيمة النتيجة" required value={editForm.result_value} onChange={(value) => setEditForm({ ...editForm, result_value: value })} />
+            <Field label="الوحدة" value={editForm.unit} onChange={(value) => setEditForm({ ...editForm, unit: value })} />
+            <Field label="النطاق المرجعي" value={editForm.reference_range} onChange={(value) => setEditForm({ ...editForm, reference_range: value })} />
+            <label className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2.5 text-sm text-slate-700">
+              <input type="checkbox" checked={editForm.is_abnormal} onChange={(event) => setEditForm({ ...editForm, is_abnormal: event.target.checked, is_critical: event.target.checked ? editForm.is_critical : false })} />
+              غير طبيعية
+            </label>
+            <label className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2.5 text-sm text-slate-700">
+              <input type="checkbox" checked={editForm.is_critical} disabled={!editForm.is_abnormal} onChange={(event) => setEditForm({ ...editForm, is_critical: event.target.checked })} />
+              حرجة
+            </label>
+            <label className="block sm:col-span-2">
+              <span className="mb-1.5 block text-sm font-semibold text-slate-700">التفسير</span>
+              <textarea rows={3} value={editForm.interpretation} onChange={(event) => setEditForm({ ...editForm, interpretation: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+            </label>
+            {actionError && <div className="sm:col-span-2"><ErrorAlert>{actionError}</ErrorAlert></div>}
+            <div className="flex flex-wrap justify-end gap-2 sm:col-span-2">
+              <SecondaryButton disabled={saving} onClick={() => setEditingResult(null)}>إلغاء</SecondaryButton>
+              <PrimaryButton type="submit" disabled={saving}>حفظ التعديلات</PrimaryButton>
+            </div>
+          </form>
+        </Modal>
+      )}
+      {deletingResult && (
+        <ConfirmationDialog
+          message="سيُحذف سجل النتيجة الأولية من العرض، مع الاحتفاظ بأثره في سجل التدقيق. لا يمكن حذف نتيجة تم التحقق منها."
+          confirmLabel={saving ? 'جارٍ الحذف…' : 'حذف النتيجة'}
+          disabled={saving}
+          error={actionError}
+          onClose={() => setDeletingResult(null)}
+          onConfirm={() => void removeResult()}
+        />
+      )}
+      {verifyingResult && (
+        <ConfirmationDialog
+          message="سيؤدي التحقق إلى اعتماد النتيجة نهائيًا وتحديث حالة طلب المختبر. ستتطلب أي تغييرات لاحقة مسار التعديل الرسمي."
+          confirmLabel={saving ? 'جارٍ التحقق…' : 'اعتماد النتيجة'}
+          disabled={saving}
+          error={actionError}
+          onClose={() => setVerifyingResult(null)}
+          onConfirm={() => void verifyResult(verifyingResult.id)}
+        />
+      )}
     </div>
   )
 }

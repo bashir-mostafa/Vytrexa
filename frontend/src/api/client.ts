@@ -90,43 +90,85 @@ apiClient.interceptors.response.use(
 
 export function getApiErrorMessage(error: unknown): string {
   if (!axios.isAxiosError(error)) {
-    return 'Something went wrong. Please try again.'
+    return 'حدث خطأ غير متوقع. يُرجى المحاولة مرة أخرى.'
   }
 
-  const data: unknown = error.response?.data
-  if (typeof data === 'string' && data.trim()) return data
-  if (data && typeof data === 'object') {
-    const record = data as Record<string, unknown>
-    for (const key of ['detail', 'error', 'non_field_errors']) {
-      const message = firstErrorMessage(record[key])
-      if (message) return message
+  const status = error.response?.status
+  const data = error.response?.data
+  if (status === 400) {
+    if (data && typeof data === 'object' && !Array.isArray(data)) {
+      const fieldNames: Record<string, string> = {
+        email: 'البريد الإلكتروني',
+        password: 'كلمة المرور',
+        current_password: 'كلمة المرور الحالية',
+        new_password: 'كلمة المرور الجديدة',
+        confirm_password: 'تأكيد كلمة المرور',
+        full_name: 'الاسم الكامل',
+        date_of_birth: 'تاريخ الميلاد',
+        vytrexa_uid: 'معرّف Vytrexa',
+        gender: 'الجنس',
+        phone: 'رقم الهاتف',
+        blood_type: 'فصيلة الدم',
+        allergies: 'الحساسية',
+        chronic_conditions: 'الأمراض المزمنة',
+        local_mrn: 'MRN المحلي',
+        patient: 'المريض',
+        granted_to_org: 'المنشأة المستفيدة',
+        scope: 'نطاق الوصول',
+        expires_at: 'تاريخ الانتهاء',
+        reason: 'السبب',
+        justification_code: 'رمز المبرر',
+        encounter: 'الزيارة السريرية',
+        department: 'القسم',
+        encounter_type: 'نوع الزيارة',
+        status: 'الحالة',
+        clinical_notes: 'الملاحظات السريرية',
+        icd10_code: 'رمز ICD-10',
+        diagnosis_type: 'نوع التشخيص',
+        medication_name: 'اسم الدواء',
+        dosage: 'الجرعة',
+        frequency: 'معدل الاستخدام',
+        duration_days: 'المدة بالأيام',
+        instructions: 'التعليمات',
+        order_type: 'نوع الطلب',
+        test_name: 'اسم الفحص',
+        loinc_code: 'رمز LOINC',
+        priority: 'الأولوية',
+        result_value: 'قيمة النتيجة',
+        unit: 'الوحدة',
+        reference_range: 'النطاق المرجعي',
+        quantity_dispensed: 'الكمية المصروفة',
+        batch_number: 'رقم التشغيلة',
+        quantity: 'الكمية',
+        unit_price: 'سعر الوحدة',
+        expiry_date: 'تاريخ الانتهاء',
+        appointment_date: 'تاريخ الموعد',
+        bed: 'السرير',
+        ward: 'الجناح',
+        invoice: 'الفاتورة',
+        amount: 'المبلغ',
+        payment_method: 'طريقة الدفع',
+        name: 'الاسم',
+        permissions: 'الصلاحيات',
+        permission_groups: 'مجموعات الصلاحيات',
+        user: 'المستخدم',
+        organization: 'المنشأة',
+      }
+      const invalidFields = Object.keys(data)
+        .filter((field) => !['detail', 'error', 'non_field_errors'].includes(field))
+        .map((field) => fieldNames[field] ?? 'أحد الحقول')
+      if (invalidFields.length) {
+        return `تعذر التحقق من البيانات. راجع: ${[...new Set(invalidFields)].join('، ')}.`
+      }
     }
-    const fieldMessages = Object.entries(record)
-      .filter(([key]) => key !== 'detail' && key !== 'error')
-      .map(([field, value]) => {
-        const message = firstErrorMessage(value)
-        return message ? `${field.replaceAll('_', ' ')}: ${message}` : ''
-      })
-      .filter(Boolean)
-    if (fieldMessages.length) return fieldMessages.join(' ')
+    return 'تعذر قبول البيانات المدخلة. يُرجى مراجعتها والمحاولة مجددًا.'
   }
-  if (error.response?.status === 401) return 'Your session has expired. Please sign in again.'
-  return 'Unable to complete the request. Check your connection and try again.'
-}
-
-function firstErrorMessage(value: unknown): string | null {
-  if (typeof value === 'string' && value.trim()) return value
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      const message = firstErrorMessage(item)
-      if (message) return message
-    }
-  }
-  if (value && typeof value === 'object') {
-    for (const item of Object.values(value as Record<string, unknown>)) {
-      const message = firstErrorMessage(item)
-      if (message) return message
-    }
-  }
-  return null
+  if (status === 401) return 'انتهت صلاحية جلستك. يُرجى تسجيل الدخول مجددًا.'
+  if (status === 403) return 'ليس لديك صلاحية تنفيذ هذا الإجراء أو الوصول إلى هذه البيانات.'
+  if (status === 404) return 'السجل المطلوب غير موجود أو لم يعد متاحًا.'
+  if (status === 409) return 'يتعارض هذا الإجراء مع الحالة الحالية للسجل.'
+  if (status === 503) return 'الخدمة المطلوبة غير متاحة حاليًا. تحقق من تشغيل الخدمة المحلية وحاول مجددًا.'
+  if (status && status >= 500) return 'حدث خطأ في الخادم. يُرجى المحاولة لاحقًا أو التواصل مع الدعم.'
+  if (!error.response) return 'تعذر الاتصال بالخادم. تحقق من اتصالك وحاول مجددًا.'
+  return 'تعذر إكمال الطلب. يُرجى المحاولة مرة أخرى.'
 }

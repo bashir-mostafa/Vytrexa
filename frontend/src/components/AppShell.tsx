@@ -4,39 +4,46 @@ import {
   HeartPulse,
   LogOut,
   Menu,
+  Settings,
   X,
 } from 'lucide-react'
-import { useState } from 'react'
-import { NavLink, Outlet } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { navigationItems, isNavigationItemAvailable } from '../config/navigation'
 import { useAuth } from '../context/AuthContext'
 import { OrganizationSwitcher } from './OrganizationSwitcher'
+import { roleLabel as translateRoleLabel } from '../utils/labels'
 
 export function AppShell() {
   const auth = useAuth()
+  const location = useLocation()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const visibleItems = navigationItems.filter((item) =>
     isNavigationItemAvailable(item, auth),
   )
   const permissionsCount = Object.values(auth.permissions).filter(Boolean).length
-  const roleLabel = auth.is_ministry_staff
-    ? 'Ministry staff'
-    : auth.roles[0] ?? (permissionsCount > 0 ? 'Facility member' : 'Limited access')
+  const activeRoleLabel = auth.is_ministry_staff
+    ? 'موظف وزارة'
+    : auth.roles[0] ? translateRoleLabel(auth.roles[0]) : (permissionsCount > 0 ? 'عضو منشأة' : 'وصول محدود')
+
+  useEffect(() => {
+    setMobileMenuOpen(false)
+  }, [location.pathname])
 
   return (
-    <div className="portal-surface min-h-screen">
+    <div className="portal-surface min-h-screen min-w-0">
       {mobileMenuOpen && (
         <button
           type="button"
           className="fixed inset-0 z-30 bg-slate-950/40 lg:hidden"
-          aria-label="Close navigation"
+          aria-label="إغلاق القائمة الجانبية"
           onClick={() => setMobileMenuOpen(false)}
         />
       )}
 
       <aside
         className={`fixed inset-y-0 start-0 z-40 flex w-[17rem] flex-col border-e border-slate-200 bg-white transition-transform duration-200 lg:translate-x-0 ${
-          mobileMenuOpen ? 'translate-x-0' : '-translate-x-full rtl:translate-x-full'
+          mobileMenuOpen ? 'translate-x-0' : 'translate-x-full'
         }`}
       >
         <div className="flex h-[4.5rem] items-center justify-between border-b border-slate-100 px-5">
@@ -50,21 +57,21 @@ export function AppShell() {
             </span>
             <span>
               <span className="block text-lg font-bold tracking-tight text-slate-900">Vytrexa</span>
-              <span className="block text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-400">Care workspace</span>
+              <span className="block text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-400">مساحة الرعاية</span>
             </span>
           </NavLink>
           <button
             type="button"
             onClick={() => setMobileMenuOpen(false)}
             className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 lg:hidden"
-            aria-label="Close menu"
+            aria-label="إغلاق القائمة"
           >
             <X size={19} />
           </button>
         </div>
 
         <div className="px-4 pt-6">
-          <p className="px-3 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">Workspace</p>
+          <p className="px-3 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">مساحة العمل</p>
           <NavLink
             to="/dashboard"
             onClick={() => setMobileMenuOpen(false)}
@@ -77,12 +84,12 @@ export function AppShell() {
             }
           >
             <Activity size={18} aria-hidden="true" />
-            Dashboard
+            الرئيسية
           </NavLink>
         </div>
 
-        <nav className="mt-7 flex-1 overflow-y-auto px-4" aria-label="Main navigation">
-          <p className="px-3 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">Clinical & operations</p>
+        <nav className="mt-7 flex-1 overflow-y-auto px-4" aria-label="التنقل الرئيسي">
+          <p className="px-3 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">الرعاية السريرية والعمليات</p>
           <div className="mt-2 space-y-1">
             {visibleItems.map((item) => {
               const Icon = item.icon
@@ -107,9 +114,25 @@ export function AppShell() {
             })}
             {visibleItems.length === 0 && (
               <p className="px-3 py-4 text-xs leading-5 text-slate-400">
-                No clinical modules are enabled for this role in the active organization.
+                لا توجد وحدات سريرية مفعّلة لهذا الدور في المنشأة الحالية.
               </p>
             )}
+          </div>
+          <div className="mt-5 border-t border-slate-100 pt-4">
+            <NavLink
+              to="/account-settings"
+              onClick={() => setMobileMenuOpen(false)}
+              className={({ isActive }) =>
+                `flex items-center gap-3 rounded-xl px-3 py-3 text-[13px] font-medium transition ${
+                  isActive
+                    ? 'bg-teal-50 font-semibold text-teal-800'
+                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                }`
+              }
+            >
+              <Settings size={18} className="shrink-0" aria-hidden="true" />
+              <span>إعدادات الحساب</span>
+            </NavLink>
           </div>
         </nav>
 
@@ -117,50 +140,52 @@ export function AppShell() {
           <div className="rounded-xl bg-slate-50 p-3">
             <div className="flex items-center gap-2">
               <span className="h-2 w-2 rounded-full bg-emerald-500" />
-              <span className="text-xs font-semibold text-slate-700">Secure session</span>
+              <span className="text-xs font-semibold text-slate-700">جلسة آمنة</span>
             </div>
             <p className="mt-1 text-[11px] leading-4 text-slate-500">
-              Your workspace is scoped to the selected organization.
+              مساحة العمل مقيّدة بالمنشأة المحددة.
             </p>
           </div>
         </div>
       </aside>
 
-      <div className="min-h-screen lg:ps-[17rem]">
-        <header className="sticky top-0 z-20 flex min-h-[4.5rem] items-center justify-between gap-3 border-b border-slate-200/80 bg-white/90 px-4 backdrop-blur-md sm:px-7">
-          <div className="flex min-w-0 items-center gap-3">
+      <div className="min-h-screen min-w-0 lg:ps-[17rem]">
+        <header className="sticky top-0 z-20 flex min-h-[4.5rem] min-w-0 items-center justify-between gap-2 border-b border-slate-200/80 bg-white/90 px-3 backdrop-blur-md sm:gap-3 sm:px-7">
+          <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 lg:hidden"
-              aria-label="Open navigation"
+              aria-label="فتح القائمة الجانبية"
             >
               <Menu size={20} />
             </button>
-            <OrganizationSwitcher />
+            <div className="min-w-0 flex-1 sm:flex-none">
+              <OrganizationSwitcher />
+            </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-3">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
             <div className="hidden text-end sm:block">
               <p className="max-w-40 truncate text-sm font-semibold text-slate-800">{auth.user?.full_name}</p>
-              <p className="text-[11px] text-slate-500">{roleLabel}</p>
+              <p className="text-[11px] text-slate-500">{activeRoleLabel}</p>
             </div>
             <div className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-200 text-sm font-bold text-slate-700" aria-hidden="true">
-              {auth.user?.full_name?.slice(0, 1).toUpperCase() ?? 'U'}
+              {auth.user?.full_name?.slice(0, 1).toUpperCase() ?? 'م'}
             </div>
             <button
               type="button"
               onClick={auth.logout}
               className="rounded-xl border border-slate-200 p-2.5 text-slate-500 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
-              title="Sign out"
-              aria-label="Sign out"
+              title="تسجيل الخروج"
+              aria-label="تسجيل الخروج"
             >
               <LogOut size={17} />
             </button>
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-[1500px] px-4 py-7 sm:px-7 sm:py-9 lg:px-10">
+        <main className="mx-auto w-full min-w-0 max-w-[1500px] px-4 py-7 sm:px-7 sm:py-9 lg:px-10">
           <Outlet />
         </main>
       </div>

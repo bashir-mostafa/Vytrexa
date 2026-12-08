@@ -397,3 +397,74 @@ def test_operations_endpoints_require_permissions(operations_world):
         **tenant_headers(world['organization_a']),
     )
     assert response.status_code == 403
+
+
+def test_unpaid_invoice_items_can_be_edited_removed_and_voided(operations_world):
+    world = operations_world
+    set_current_tenant_id(world['organization_a'].pk)
+    invoice = Invoice.all_objects.create(
+        organization=world['organization_a'],
+        patient=world['patient'],
+        encounter=world['encounter'],
+    )
+    item = InvoiceItem.all_objects.create(
+        organization=world['organization_a'],
+        invoice=invoice,
+        item_type='lab',
+        description='Initial panel',
+        quantity=1,
+        unit_price=Decimal('12.00'),
+    )
+    set_current_tenant_id(None)
+    client = api_for(world['user_a'])
+    headers = tenant_headers(world['organization_a'])
+
+    updated = client.patch(
+        f'/api/operations/invoice-items/{item.pk}/',
+        {'quantity': 3, 'unit_price': '10.00'},
+        format='json',
+        **headers,
+    )
+    assert updated.status_code == 200, updated.data
+    invoice.refresh_from_db()
+    assert invoice.total_amount == Decimal('30.00')
+
+    removed = client.delete(f'/api/operations/invoice-items/{item.pk}/', **headers)
+    assert removed.status_code == 204
+    item.refresh_from_db()
+    invoice.refresh_from_db()
+    assert item.deleted_at is not None
+    assert invoice.total_amount == Decimal('0.00')
+    assert client.delete(f'/api/operations/invoices/{invoice.pk}/', **headers).status_code == 204
+    invoice.refresh_from_db()
+    assert invoice.deleted_at is not None
+
+
+def test_beds_and_wards_cannot_be_removed_with_active_admissions(operations_world):
+    world = operations_world
+    client = api_for(world['user_a'])
+    headers = tenant_headers(world['organization_a'])
+    payload = {
+        'bed': world['bed'].pk,
+        'patient': world['patient'].pk,
+        'encounter': world['encounter'].pk,
+    }
+    admission = client.post(
+        '/api/operations/bed-admissions/',
+        payload,
+        format='json',
+        **headers,
+    )
+    assert admission.status_code == 201, admission.data
+    assert client.delete(f"/api/operations/beds/{world['bed'].pk}/", **headers).status_code == 400
+    assert client.delete(f"/api/operations/wards/{world['ward'].pk}/", **headers).status_code == 400
+
+    discharged = client.post(
+        f"/api/operations/bed-admissions/{admission.data['id']}/discharge/",
+        {},
+        format='json',
+        **headers,
+    )
+    assert discharged.status_code == 200, discharged.data
+    assert client.delete(f"/api/operations/beds/{world['bed'].pk}/", **headers).status_code == 204
+    assert client.delete(f"/api/operations/wards/{world['ward'].pk}/", **headers).status_code == 204

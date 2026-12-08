@@ -1,0 +1,144 @@
+from accounts.models import PermissionGroup
+
+
+SYSTEM_PERMISSION_CODES = (
+    'patients.view',
+    'patients.create',
+    'patients.manage',
+    'patients.matches.resolve',
+    'patients.access_requests.view',
+    'patients.access_requests.create',
+    'patients.access_requests.approve',
+    'patients.consents.view',
+    'patients.consents.manage',
+    'patients.emergency_access',
+    'patients.emergency_access.view',
+    'clinical.view',
+    'clinical.create',
+    'clinical.update',
+    'lab.view',
+    'lab.create',
+    'lab.verify',
+    'pharmacy.view',
+    'pharmacy.dispense',
+    'operations.stock.view',
+    'operations.stock.manage',
+    'operations.appointments.view',
+    'operations.appointments.manage',
+    'operations.billing.view',
+    'operations.billing.manage',
+    'operations.beds.view',
+    'operations.beds.manage',
+    'users.view',
+    'memberships.manage',
+    'permissions.manage',
+    'organizations.manage',
+    'departments.manage',
+    'licenses.manage',
+    'sessions.view',
+    'audit.view',
+    'ai_assistant.summarize',
+)
+
+_FACILITY_ADMIN = frozenset(SYSTEM_PERMISSION_CODES)
+
+PERMISSION_GROUP_PRESETS = {
+    'facility_admin': (
+        'مسؤول المنشأة',
+        _FACILITY_ADMIN,
+    ),
+    'physician': (
+        'طبيب وممارس سريري',
+        frozenset({
+            'patients.view',
+            'patients.create',
+            'patients.access_requests.view',
+            'patients.access_requests.create',
+            'patients.consents.view',
+            'clinical.view',
+            'clinical.create',
+            'clinical.update',
+            'lab.view',
+            'pharmacy.view',
+            'operations.appointments.view',
+            'ai_assistant.summarize',
+        }),
+    ),
+    'nursing': (
+        'التمريض والفرز',
+        frozenset({
+            'patients.view',
+            'patients.create',
+            'clinical.view',
+            'clinical.create',
+            'clinical.update',
+            'operations.appointments.view',
+            'operations.appointments.manage',
+        }),
+    ),
+    'pharmacist': (
+        'صيدلي',
+        frozenset({
+            'patients.view',
+            'clinical.view',
+            'pharmacy.view',
+            'pharmacy.dispense',
+            'operations.stock.view',
+            'operations.stock.manage',
+        }),
+    ),
+    'lab_specialist': (
+        'اختصاصي المختبر',
+        frozenset({
+            'patients.view',
+            'clinical.view',
+            'lab.view',
+            'lab.create',
+            'lab.verify',
+        }),
+    ),
+    'frontdesk_billing': (
+        'الاستقبال والفوترة',
+        frozenset({
+            'patients.view',
+            'patients.create',
+            'operations.appointments.view',
+            'operations.appointments.manage',
+            'operations.billing.view',
+            'operations.billing.manage',
+        }),
+    ),
+    'ministry_auditor': (
+        'مدقق الوزارة',
+        frozenset({
+            'audit.view',
+        }),
+    ),
+}
+
+
+def seed_permission_groups():
+    """Create or refresh global, read-only system permission presets."""
+    groups = {}
+    for key, (name, permission_codes) in PERMISSION_GROUP_PRESETS.items():
+        group = PermissionGroup.all_objects.filter(
+            organization__isnull=True,
+            name=name,
+        ).order_by('pk').first()
+        defaults = {
+            'permissions': {code: True for code in sorted(permission_codes)},
+            'is_system': True,
+            'deleted_at': None,
+        }
+        if group is None:
+            group = PermissionGroup.all_objects.create(
+                organization=None,
+                name=name,
+                **defaults,
+            )
+        else:
+            for field, value in defaults.items():
+                setattr(group, field, value)
+            group.save(update_fields=['permissions', 'is_system', 'deleted_at', 'updated_at'])
+        groups[key] = group
+    return groups

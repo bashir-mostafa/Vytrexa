@@ -4,6 +4,7 @@ import { PermissionGuard } from './components/PermissionGuard'
 import { ProtectedRoute } from './components/ProtectedRoute'
 import { DashboardPage } from './pages/DashboardPage'
 import { LoginPage } from './pages/LoginPage'
+import { AccountSettingsPage } from './pages/AccountSettingsPage'
 import { PatientsDirectoryPage } from './pages/patients/PatientsDirectoryPage'
 import { PatientProfilePage } from './pages/patients/PatientProfilePage'
 import { EncountersPage } from './pages/clinical/EncountersPage'
@@ -17,17 +18,22 @@ import { MinistryGovernancePage } from './pages/ministry/MinistryGovernancePage'
 import { useAuth } from './context/AuthContext'
 
 function HomeRedirect() {
-  const { isLoading, user } = useAuth()
+  const { isLoading, user, is_ministry_staff } = useAuth()
   if (isLoading) return null
-  return <Navigate to={user ? '/dashboard' : '/login'} replace />
+  const noFacilityMinistryMembership =
+    is_ministry_staff && (user?.memberships.length ?? 0) === 0
+  const destination = noFacilityMinistryMembership
+    ? '/ministry-governance'
+    : user ? '/dashboard' : '/login'
+  return <Navigate to={destination} replace />
 }
 
 function NotFoundPage() {
   return (
     <div className="mx-auto max-w-xl rounded-2xl border border-slate-200 bg-white p-10 text-center shadow-sm">
-      <p className="text-sm font-semibold uppercase tracking-[0.18em] text-teal-700">Vytrexa Portal</p>
-      <h1 className="mt-4 text-3xl font-semibold text-slate-900">Page not found</h1>
-      <p className="mt-2 text-slate-500">The requested page is not available.</p>
+      <p className="text-sm font-semibold uppercase tracking-[0.18em] text-teal-700">بوابة Vytrexa</p>
+      <h1 className="mt-4 text-3xl font-semibold text-slate-900">الصفحة غير موجودة</h1>
+      <p className="mt-2 text-slate-500">الصفحة المطلوبة غير متاحة.</p>
     </div>
   )
 }
@@ -40,6 +46,7 @@ export default function App() {
       <Route element={<ProtectedRoute />}>
         <Route element={<AppShell />}>
           <Route path="/dashboard" element={<DashboardPage />} />
+          <Route path="/account-settings" element={<AccountSettingsPage />} />
           <Route
             path="/patients"
             element={

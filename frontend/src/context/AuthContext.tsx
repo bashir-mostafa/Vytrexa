@@ -25,7 +25,8 @@ interface AuthContextValue extends AuthState {
   isLoading: boolean
   isAuthenticated: boolean
   activeOrganization: OrganizationInfo | null
-  login: (credentials: LoginCredentials) => Promise<void>
+  login: (credentials: LoginCredentials) => Promise<AuthState>
+  refresh: () => Promise<AuthState>
   logout: () => void
   switchOrganization: (organizationId: number) => Promise<void>
   hasPermission: (required: string | string[]) => boolean
@@ -118,7 +119,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const response = await apiClient.post<AuthTokens>('/api/auth/login/', credentials)
     setTokens(response.data)
     try {
-      await hydrate()
+      return await hydrate()
     } catch (error) {
       clearTokens()
       setAuth(emptyAuthState)
@@ -174,11 +175,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isAuthenticated: auth.user !== null,
       activeOrganization,
       login,
+      refresh: hydrate,
       logout,
       switchOrganization,
       hasPermission,
     }),
-    [activeOrganization, auth, hasPermission, isLoading, login, logout, switchOrganization],
+    [activeOrganization, auth, hasPermission, hydrate, isLoading, login, logout, switchOrganization],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

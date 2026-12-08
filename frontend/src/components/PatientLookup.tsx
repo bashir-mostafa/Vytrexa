@@ -45,7 +45,7 @@ export function PatientLookup({
   if (!hasPermission('patients.view')) {
     return (
       <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-        Patient lookup requires the <code>patients.view</code> permission.
+        يتطلب البحث عن المرضى صلاحية <code>patients.view</code>.
       </div>
     )
   }
@@ -65,7 +65,7 @@ export function PatientLookup({
           setError('')
           setIsLoading(false)
           onSelect(null)
-        }} className="rounded-lg p-2 text-teal-800 hover:bg-teal-100" aria-label="Change patient">
+        }} className="rounded-lg p-2 text-teal-800 hover:bg-teal-100" aria-label="تغيير المريض">
           <X size={17} />
         </button>
       </div>
@@ -74,7 +74,7 @@ export function PatientLookup({
 
   return (
     <div className="relative">
-      <label htmlFor="patient-lookup" className="mb-2 block text-sm font-semibold text-slate-700">Patient</label>
+      <label htmlFor="patient-lookup" className="mb-2 block text-sm font-semibold text-slate-700">المريض</label>
       <div className="relative">
         <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400" size={17} aria-hidden="true" />
         <input
@@ -88,12 +88,12 @@ export function PatientLookup({
             setIsLoading(value.trim().length >= 2)
           }}
           autoComplete="off"
-          placeholder="Search by name, Vytrexa UID, or phone"
+          placeholder="ابحث بالاسم أو معرّف Vytrexa أو رقم الهاتف"
           className="h-11 w-full rounded-xl border border-slate-200 bg-white ps-10 pe-4 text-sm outline-none focus:border-teal-500 focus:ring-4 focus:ring-teal-500/10"
         />
       </div>
-      <p className="mt-1.5 text-xs text-slate-400">Enter at least two characters to search the unified patient registry.</p>
-      {isLoading && <p className="mt-2 text-xs text-slate-500">Searching patients…</p>}
+      <p className="mt-1.5 text-xs text-slate-400">أدخل حرفين على الأقل للبحث في سجل المرضى الموحد.</p>
+      {isLoading && <p className="mt-2 text-xs text-slate-500">جارٍ البحث عن المرضى…</p>}
       {error && <p role="alert" className="mt-2 text-xs text-rose-700">{error}</p>}
       {results.length > 0 && (
         <ul className="absolute z-20 mt-2 max-h-64 w-full overflow-y-auto rounded-xl border border-slate-200 bg-white p-1 shadow-xl">
@@ -113,7 +113,7 @@ export function PatientLookup({
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-semibold text-slate-800">{patient.full_name}</span>
                   <span className="mt-0.5 block truncate text-xs text-slate-500">
-                    #{patient.id} · DOB {patient.date_of_birth}
+                    #{patient.id} · تاريخ الميلاد {patient.date_of_birth}
                     {patient.vytrexa_uid ? ` · ${patient.vytrexa_uid}` : ''}
                   </span>
                 </span>
@@ -124,7 +124,7 @@ export function PatientLookup({
         </ul>
       )}
       {!isLoading && query.trim().length >= 2 && results.length === 0 && !error && (
-        <p className="mt-2 text-xs text-slate-500">No matching active patient identity found.</p>
+        <p className="mt-2 text-xs text-slate-500">لم يتم العثور على هوية مريض نشطة مطابقة.</p>
       )}
     </div>
   )

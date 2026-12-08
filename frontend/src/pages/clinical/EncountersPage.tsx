@@ -14,6 +14,7 @@ import {
   PrimaryButton,
   SecondaryButton,
   StatusBadge,
+  getStatusLabel,
 } from '../../components/OperationalUI'
 import { useAuth } from '../../context/AuthContext'
 import type { Department, Encounter, EncounterStatus, EncounterType } from '../../types/clinical'
@@ -21,10 +22,10 @@ import type { MasterPatient } from '../../types/patients'
 import { formatDateTime } from '../../utils/format'
 
 const encounterTypes: [EncounterType, string][] = [
-  ['outpatient', 'Outpatient'],
-  ['emergency', 'Emergency'],
-  ['inpatient', 'Inpatient'],
-  ['telehealth', 'Telehealth'],
+  ['outpatient', 'عيادات خارجية'],
+  ['emergency', 'طوارئ'],
+  ['inpatient', 'تنويم'],
+  ['telehealth', 'رعاية عن بُعد'],
 ]
 
 const encounterStatuses: EncounterStatus[] = ['scheduled', 'in_progress', 'completed', 'cancelled']
@@ -93,11 +94,11 @@ export function EncountersPage() {
   async function createEncounter(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!selectedPatient) {
-      setFormError('Choose a patient to continue.')
+      setFormError('اختر مريضًا للمتابعة.')
       return
     }
     if (!departmentId) {
-      setFormError('Choose a department in the active organization.')
+      setFormError('اختر قسمًا في المنشأة النشطة.')
       return
     }
     setIsCreating(true)
@@ -117,7 +118,7 @@ export function EncountersPage() {
       navigate(`/clinical/${response.data.id}`)
     } catch (error) {
       if (axios.isAxiosError(error) && error.response?.status === 403 && selectedPatient) {
-        setFormError('This organization does not currently have access to the selected patient.')
+        setFormError('لا تملك هذه المنشأة وصولًا حاليًا إلى المريض المحدد.')
       } else {
         setFormError(getApiErrorMessage(error))
       }
@@ -129,9 +130,9 @@ export function EncountersPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Clinical workspace"
-        title="Encounters"
-        description="Review visits and start a securely scoped clinical encounter for a patient."
+        eyebrow="مساحة العمل السريرية"
+        title="الزيارات السريرية"
+        description="راجع الزيارات وابدأ زيارة سريرية للمريض ضمن نطاق وصول آمن."
         action={hasPermission('clinical.create') ? (
           <PrimaryButton onClick={() => {
             setFormError('')
@@ -139,58 +140,58 @@ export function EncountersPage() {
             setShowNewEncounter(true)
           }}>
             <Plus size={17} />
-            New encounter
+            زيارة جديدة
           </PrimaryButton>
         ) : undefined}
       />
 
-      <Panel title="Encounter register" description="Records are limited to your active organization and patient access rights.">
+      <Panel title="سجل الزيارات" description="تقتصر السجلات على منشأتك النشطة وصلاحيات الوصول إلى بيانات المرضى.">
         <div className="mb-5 grid gap-3 rounded-xl bg-slate-50 p-4 sm:grid-cols-2 lg:grid-cols-5">
           <label className="block">
-            <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">Status</span>
+            <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">الحالة</span>
             <select value={filters.status} onChange={(event) => setFilters({ ...filters, status: event.target.value })} className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm">
-              <option value="">All statuses</option>
-              {encounterStatuses.map((status) => <option key={status} value={status}>{status.replaceAll('_', ' ')}</option>)}
+              <option value="">كل الحالات</option>
+              {encounterStatuses.map((status) => <option key={status} value={status}>{getStatusLabel(status)}</option>)}
             </select>
           </label>
           <label className="block">
-            <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">Encounter type</span>
+            <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">نوع الزيارة</span>
             <select value={filters.type} onChange={(event) => setFilters({ ...filters, type: event.target.value })} className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm">
-              <option value="">All types</option>
+              <option value="">كل الأنواع</option>
               {encounterTypes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>
           <label className="block">
-            <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">Provider ID</span>
-            <input value={filters.provider} onChange={(event) => setFilters({ ...filters, provider: event.target.value })} inputMode="numeric" placeholder="Any provider" className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm" />
+            <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">معرّف مقدم الرعاية</span>
+            <input value={filters.provider} onChange={(event) => setFilters({ ...filters, provider: event.target.value })} inputMode="numeric" placeholder="أي مقدم رعاية" className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm" />
           </label>
           <label className="block">
-            <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">From date</span>
+            <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">من تاريخ</span>
             <input type="date" value={filters.from} onChange={(event) => setFilters({ ...filters, from: event.target.value })} className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm" />
           </label>
           <label className="block">
-            <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">To date</span>
+            <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">إلى تاريخ</span>
             <input type="date" value={filters.to} onChange={(event) => setFilters({ ...filters, to: event.target.value })} className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm" />
           </label>
         </div>
 
         {loadError && <div className="mb-4"><ErrorAlert>{loadError}</ErrorAlert></div>}
         {isLoading ? (
-          <div className="p-8 text-center text-sm text-slate-500">Loading encounters…</div>
+          <div className="p-8 text-center text-sm text-slate-500">جارٍ تحميل الزيارات…</div>
         ) : filteredEncounters.length === 0 ? (
-          <EmptyState title={encounters.length ? 'No encounters match these filters' : 'No encounters yet'} description={encounters.length ? 'Adjust the filters to see more results.' : 'New encounters will appear in this register.'} />
+          <EmptyState title={encounters.length ? 'لا توجد زيارات تطابق عوامل التصفية' : 'لا توجد زيارات بعد'} description={encounters.length ? 'عدّل عوامل التصفية لعرض نتائج أخرى.' : 'ستظهر الزيارات الجديدة في هذا السجل.'} />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[800px] text-start">
               <thead>
                 <tr className="border-b border-slate-100 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  <th className="px-3 py-3">Patient</th>
-                  <th className="px-3 py-3">Visit</th>
-                  <th className="px-3 py-3">Department</th>
-                  <th className="px-3 py-3">Provider</th>
-                  <th className="px-3 py-3">Started</th>
-                  <th className="px-3 py-3">Status</th>
-                  <th className="px-3 py-3"><span className="sr-only">Open encounter</span></th>
+                  <th className="px-3 py-3">المريض</th>
+                  <th className="px-3 py-3">الزيارة</th>
+                  <th className="px-3 py-3">القسم</th>
+                  <th className="px-3 py-3">مقدم الرعاية</th>
+                  <th className="px-3 py-3">تاريخ البدء</th>
+                  <th className="px-3 py-3">الحالة</th>
+                  <th className="px-3 py-3"><span className="sr-only">فتح الزيارة</span></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -200,14 +201,14 @@ export function EncountersPage() {
                       <LinkPatient id={encounter.patient} canViewPatient={canViewPatients} />
                     </td>
                     <td className="px-3 py-4">
-                      <span className="block text-sm font-semibold capitalize text-slate-800">{encounter.encounter_type}</span>
-                      <span className="mt-0.5 block max-w-xs truncate text-xs text-slate-500">{encounter.chief_complaint || `Encounter #${encounter.id}`}</span>
+                      <span className="block text-sm font-semibold text-slate-800">{encounterTypes.find(([value]) => value === encounter.encounter_type)?.[1] ?? encounter.encounter_type}</span>
+                      <span className="mt-0.5 block max-w-xs truncate text-xs text-slate-500">{encounter.chief_complaint || `الزيارة رقم ${encounter.id}`}</span>
                     </td>
-                    <td className="px-3 py-4 text-sm text-slate-600">{departmentNames.get(encounter.department) ?? `Department #${encounter.department}`}</td>
-                    <td className="px-3 py-4 text-sm text-slate-600">Provider #{encounter.provider}</td>
+                    <td className="px-3 py-4 text-sm text-slate-600">{departmentNames.get(encounter.department) ?? `القسم رقم ${encounter.department}`}</td>
+                    <td className="px-3 py-4 text-sm text-slate-600">مقدم الرعاية رقم {encounter.provider}</td>
                     <td className="px-3 py-4 text-sm text-slate-600">{formatDateTime(encounter.started_at)}</td>
                     <td className="px-3 py-4"><StatusBadge value={encounter.status} /></td>
-                    <td className="px-3 py-4 text-end"><button type="button" onClick={() => navigate(`/clinical/${encounter.id}`)} className="text-sm font-semibold text-teal-800 hover:underline">Open chart</button></td>
+                    <td className="whitespace-nowrap px-3 py-4 text-end"><button type="button" onClick={() => navigate(`/clinical/${encounter.id}`)} className="text-sm font-semibold text-teal-800 hover:underline">فتح الملف السريري</button></td>
                   </tr>
                 ))}
               </tbody>
@@ -217,7 +218,7 @@ export function EncountersPage() {
       </Panel>
 
       {showNewEncounter && (
-        <Modal title="Start a new encounter" onClose={() => setShowNewEncounter(false)}>
+        <Modal title="بدء زيارة سريرية جديدة" onClose={() => setShowNewEncounter(false)}>
           <form className="space-y-5" onSubmit={(event) => void createEncounter(event)}>
             <PatientLookup selected={selectedPatient} onSelect={(patient) => {
               setSelectedPatient(patient)
@@ -225,31 +226,31 @@ export function EncountersPage() {
             }} />
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="block">
-                <span className="mb-1.5 block text-sm font-semibold text-slate-700">Department</span>
+                <span className="mb-1.5 block text-sm font-semibold text-slate-700">القسم</span>
                 <select required value={departmentId} onChange={(event) => setDepartmentId(event.target.value)} className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
-                  <option value="">Select department</option>
+                  <option value="">اختر قسمًا</option>
                   {departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}
                 </select>
-                {departments.length === 0 && <span className="mt-1 block text-xs text-amber-700">No active departments are available in this organization.</span>}
+                {departments.length === 0 && <span className="mt-1 block text-xs text-amber-700">لا توجد أقسام نشطة متاحة في هذه المنشأة.</span>}
               </label>
               <label className="block">
-                <span className="mb-1.5 block text-sm font-semibold text-slate-700">Encounter type</span>
+                <span className="mb-1.5 block text-sm font-semibold text-slate-700">نوع الزيارة</span>
                 <select value={encounterType} onChange={(event) => setEncounterType(event.target.value as EncounterType)} className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
                   {encounterTypes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                 </select>
               </label>
             </div>
             <label className="block">
-              <span className="mb-1.5 block text-sm font-semibold text-slate-700">Chief complaint</span>
-              <textarea rows={3} value={chiefComplaint} onChange={(event) => setChiefComplaint(event.target.value)} placeholder="Brief reason for today's visit" className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-teal-500 focus:ring-4 focus:ring-teal-500/10" />
+              <span className="mb-1.5 block text-sm font-semibold text-slate-700">الشكوى الرئيسية</span>
+              <textarea rows={3} value={chiefComplaint} onChange={(event) => setChiefComplaint(event.target.value)} placeholder="اكتب سبب الزيارة بإيجاز" className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-teal-500 focus:ring-4 focus:ring-teal-500/10" />
             </label>
             {formError && <ErrorAlert>{formError}</ErrorAlert>}
             <div className="flex justify-end gap-2">
-              <SecondaryButton onClick={() => setShowNewEncounter(false)}>Cancel</SecondaryButton>
-              <PrimaryButton type="submit" disabled={isCreating || !selectedPatient || !departmentId}>{isCreating ? 'Starting…' : 'Start encounter'}</PrimaryButton>
+              <SecondaryButton onClick={() => setShowNewEncounter(false)}>إلغاء</SecondaryButton>
+              <PrimaryButton type="submit" disabled={isCreating || !selectedPatient || !departmentId}>{isCreating ? 'جارٍ البدء…' : 'بدء الزيارة'}</PrimaryButton>
             </div>
           </form>
-          {formError.includes('does not currently have access') && selectedPatient && (
+          {formError.includes('وصولًا حاليًا') && selectedPatient && (
             <div className="mt-5"><AccessGatePrompt patientId={selectedPatient.id} /></div>
           )}
         </Modal>
@@ -263,8 +264,8 @@ function LinkPatient({ id, canViewPatient }: { id: number; canViewPatient: boole
     <>
       <span className="flex h-8 w-8 items-center justify-center rounded-full bg-teal-50 text-teal-800"><Activity size={15} /></span>
       <span>
-        <span className="block text-sm font-semibold text-slate-800">Patient #{id}</span>
-        <span className="block text-xs text-slate-500">Unified identity</span>
+        <span className="block text-sm font-semibold text-slate-800">المريض رقم {id}</span>
+        <span className="block text-xs text-slate-500">هوية موحدة</span>
       </span>
     </>
   )
