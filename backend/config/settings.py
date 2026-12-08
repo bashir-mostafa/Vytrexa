@@ -31,6 +31,8 @@ INSTALLED_APPS = [
     'accounts',
     'patients',
     'clinical',
+    'diagnostics',
+    'pharmacy',
     'operations',
     'ministry',
     'ai_assistant',

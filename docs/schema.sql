@@ -351,6 +351,45 @@ CREATE TABLE clinical_order (
   updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE lab_result (
+  id BIGSERIAL PRIMARY KEY,
+  organization_id BIGINT NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
+  clinical_order_id BIGINT NOT NULL REFERENCES clinical_order(id) ON DELETE RESTRICT,
+  patient_id BIGINT NOT NULL REFERENCES master_patient(id) ON DELETE RESTRICT,
+  performed_by_id BIGINT NOT NULL REFERENCES app_user(id) ON DELETE RESTRICT,
+  verified_by_id BIGINT REFERENCES app_user(id) ON DELETE RESTRICT,
+  loinc_code VARCHAR(30) NOT NULL,
+  result_value TEXT NOT NULL,
+  unit VARCHAR(50) NOT NULL DEFAULT '',
+  reference_range VARCHAR(100) NOT NULL DEFAULT '',
+  is_abnormal BOOLEAN NOT NULL DEFAULT false,
+  is_critical BOOLEAN NOT NULL DEFAULT false,
+  interpretation TEXT NOT NULL DEFAULT '',
+  status VARCHAR(20) NOT NULL DEFAULT 'preliminary'
+    CHECK (status IN ('preliminary', 'final', 'amended')),
+  reported_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  deleted_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE medication_dispense (
+  id BIGSERIAL PRIMARY KEY,
+  organization_id BIGINT NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
+  prescription_id BIGINT NOT NULL REFERENCES prescription(id) ON DELETE RESTRICT,
+  patient_id BIGINT NOT NULL REFERENCES master_patient(id) ON DELETE RESTRICT,
+  dispensed_by_id BIGINT NOT NULL REFERENCES app_user(id) ON DELETE RESTRICT,
+  quantity_dispensed INT NOT NULL CHECK (quantity_dispensed > 0),
+  batch_number VARCHAR(100),
+  notes TEXT NOT NULL DEFAULT '',
+  status VARCHAR(30) NOT NULL DEFAULT 'dispensed'
+    CHECK (status IN ('dispensed', 'partially_dispensed', 'cancelled')),
+  dispensed_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  deleted_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);
+
 -- ==========================================================
 -- 4. Operations (Pharmacy, Appointments, Billing, Beds)
 -- ==========================================================
@@ -503,6 +542,13 @@ CREATE INDEX idx_clinical_order_organization ON clinical_order(organization_id);
 CREATE INDEX idx_clinical_order_patient ON clinical_order(patient_id);
 CREATE INDEX idx_clinical_order_encounter ON clinical_order(encounter_id);
 CREATE INDEX idx_clinical_order_loinc ON clinical_order(loinc_code);
+CREATE INDEX idx_lab_result_org_patient ON lab_result(organization_id, patient_id);
+CREATE INDEX idx_lab_result_order ON lab_result(clinical_order_id);
+CREATE INDEX idx_lab_result_loinc ON lab_result(loinc_code);
+CREATE INDEX idx_lab_result_status ON lab_result(status);
+CREATE INDEX idx_medication_dispense_org_patient ON medication_dispense(organization_id, patient_id);
+CREATE INDEX idx_medication_dispense_prescription ON medication_dispense(prescription_id);
+CREATE INDEX idx_medication_dispense_status ON medication_dispense(status);
 CREATE INDEX idx_medication_stock_organization ON medication_stock(organization_id);
 CREATE INDEX idx_medication_stock_expiry ON medication_stock(expiry_date);
 CREATE INDEX idx_dispense_record_organization ON dispense_record(organization_id);
@@ -535,6 +581,8 @@ ALTER TABLE vital_sign ENABLE ROW LEVEL SECURITY;
 ALTER TABLE diagnosis ENABLE ROW LEVEL SECURITY;
 ALTER TABLE prescription ENABLE ROW LEVEL SECURITY;
 ALTER TABLE clinical_order ENABLE ROW LEVEL SECURITY;
+ALTER TABLE lab_result ENABLE ROW LEVEL SECURITY;
+ALTER TABLE medication_dispense ENABLE ROW LEVEL SECURITY;
 ALTER TABLE prescription_item ENABLE ROW LEVEL SECURITY;
 ALTER TABLE lab_order ENABLE ROW LEVEL SECURITY;
 ALTER TABLE medication_stock ENABLE ROW LEVEL SECURITY;
@@ -566,6 +614,8 @@ ALTER TABLE vital_sign FORCE ROW LEVEL SECURITY;
 ALTER TABLE diagnosis FORCE ROW LEVEL SECURITY;
 ALTER TABLE prescription FORCE ROW LEVEL SECURITY;
 ALTER TABLE clinical_order FORCE ROW LEVEL SECURITY;
+ALTER TABLE lab_result FORCE ROW LEVEL SECURITY;
+ALTER TABLE medication_dispense FORCE ROW LEVEL SECURITY;
 ALTER TABLE prescription_item FORCE ROW LEVEL SECURITY;
 ALTER TABLE lab_order FORCE ROW LEVEL SECURITY;
 ALTER TABLE medication_stock FORCE ROW LEVEL SECURITY;
@@ -793,6 +843,373 @@ CREATE POLICY policy_clinical_order_update ON clinical_order FOR UPDATE
   WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 CREATE POLICY policy_clinical_order_delete ON clinical_order FOR DELETE
   USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
+
+CREATE POLICY policy_clinical_order_lab_result_select ON clinical_order FOR SELECT
+  USING (
+    order_type = 'lab'
+    AND (
+      EXISTS (
+        SELECT 1 FROM patient_link
+        WHERE patient_link.patient_id = clinical_order.patient_id
+          AND patient_link.organization_id =
+            (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+          AND patient_link.deleted_at IS NULL
+      )
+      OR EXISTS (
+        SELECT 1 FROM consent
+        WHERE consent.patient_id = clinical_order.patient_id
+          AND consent.granted_to_org_id =
+            (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+          AND consent.status = 'active'
+          AND consent.revoked_at IS NULL
+          AND (consent.expires_at IS NULL OR consent.expires_at > CURRENT_TIMESTAMP)
+          AND (consent.scope->'all' = 'true'::jsonb OR consent.scope->'lab_results' = 'true'::jsonb)
+      )
+      OR EXISTS (
+        SELECT 1 FROM emergency_access
+        WHERE emergency_access.patient_id = clinical_order.patient_id
+          AND emergency_access.organization_id =
+            (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+          AND emergency_access.revoked_at IS NULL
+          AND emergency_access.expires_at > CURRENT_TIMESTAMP
+      )
+    )
+  );
+
+CREATE POLICY policy_external_lab_order_update ON clinical_order FOR UPDATE
+  USING (
+    organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+    OR (
+      order_type = 'lab'
+      AND (
+        EXISTS (
+          SELECT 1 FROM patient_link
+          WHERE patient_link.patient_id = clinical_order.patient_id
+            AND patient_link.organization_id =
+              (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+            AND patient_link.deleted_at IS NULL
+        )
+        OR EXISTS (
+          SELECT 1 FROM consent
+          WHERE consent.patient_id = clinical_order.patient_id
+            AND consent.granted_to_org_id =
+              (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+            AND consent.status = 'active'
+            AND consent.revoked_at IS NULL
+            AND (consent.expires_at IS NULL OR consent.expires_at > CURRENT_TIMESTAMP)
+            AND (consent.scope->'all' = 'true'::jsonb OR consent.scope->'lab_results' = 'true'::jsonb)
+        )
+        OR EXISTS (
+          SELECT 1 FROM emergency_access
+          WHERE emergency_access.patient_id = clinical_order.patient_id
+            AND emergency_access.organization_id =
+              (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+            AND emergency_access.revoked_at IS NULL
+            AND emergency_access.expires_at > CURRENT_TIMESTAMP
+        )
+      )
+    )
+  )
+  WITH CHECK (
+    organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+    OR (
+      order_type = 'lab'
+      AND (
+        EXISTS (
+          SELECT 1 FROM patient_link
+          WHERE patient_link.patient_id = clinical_order.patient_id
+            AND patient_link.organization_id =
+              (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+            AND patient_link.deleted_at IS NULL
+        )
+        OR EXISTS (
+          SELECT 1 FROM consent
+          WHERE consent.patient_id = clinical_order.patient_id
+            AND consent.granted_to_org_id =
+              (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+            AND consent.status = 'active'
+            AND consent.revoked_at IS NULL
+            AND (consent.expires_at IS NULL OR consent.expires_at > CURRENT_TIMESTAMP)
+            AND (consent.scope->'all' = 'true'::jsonb OR consent.scope->'lab_results' = 'true'::jsonb)
+        )
+        OR EXISTS (
+          SELECT 1 FROM emergency_access
+          WHERE emergency_access.patient_id = clinical_order.patient_id
+            AND emergency_access.organization_id =
+              (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+            AND emergency_access.revoked_at IS NULL
+            AND emergency_access.expires_at > CURRENT_TIMESTAMP
+        )
+      )
+    )
+  );
+
+CREATE FUNCTION guard_external_lab_order_status() RETURNS trigger
+LANGUAGE plpgsql
+AS $function$
+DECLARE
+  tenant_id BIGINT := COALESCE(
+    NULLIF(current_setting('app.current_tenant_id', true), '')::bigint,
+    -1
+  );
+BEGIN
+  IF OLD.organization_id <> tenant_id THEN
+    IF NEW.status NOT IN ('in_progress', 'completed')
+       OR (to_jsonb(NEW) - 'status' - 'updated_at')
+          IS DISTINCT FROM (to_jsonb(OLD) - 'status' - 'updated_at') THEN
+      RAISE EXCEPTION 'External lab fulfillment may only update order status';
+    END IF;
+    IF NOT (
+      EXISTS (
+        SELECT 1 FROM patient_link
+        WHERE patient_link.patient_id = OLD.patient_id
+          AND patient_link.organization_id = tenant_id
+          AND patient_link.deleted_at IS NULL
+      )
+      OR EXISTS (
+        SELECT 1 FROM consent
+        WHERE consent.patient_id = OLD.patient_id
+          AND consent.granted_to_org_id = tenant_id
+          AND consent.status = 'active'
+          AND consent.revoked_at IS NULL
+          AND (consent.expires_at IS NULL OR consent.expires_at > CURRENT_TIMESTAMP)
+          AND (consent.scope->'all' = 'true'::jsonb OR consent.scope->'lab_results' = 'true'::jsonb)
+      )
+      OR EXISTS (
+        SELECT 1 FROM emergency_access
+        WHERE emergency_access.patient_id = OLD.patient_id
+          AND emergency_access.organization_id = tenant_id
+          AND emergency_access.revoked_at IS NULL
+          AND emergency_access.expires_at > CURRENT_TIMESTAMP
+      )
+    ) THEN
+      RAISE EXCEPTION 'Active patient authorization is required for lab fulfillment';
+    END IF;
+    IF NEW.status = 'in_progress' AND NOT EXISTS (
+      SELECT 1 FROM lab_result
+      WHERE clinical_order_id = OLD.id
+        AND organization_id = tenant_id
+        AND deleted_at IS NULL
+    ) THEN
+      RAISE EXCEPTION 'An active lab result is required to progress this order';
+    END IF;
+    IF NEW.status = 'completed' AND (
+      NOT EXISTS (
+        SELECT 1 FROM lab_result
+        WHERE clinical_order_id = OLD.id
+          AND organization_id = tenant_id
+          AND deleted_at IS NULL
+          AND status IN ('final', 'amended')
+      )
+      OR EXISTS (
+        SELECT 1 FROM lab_result
+        WHERE clinical_order_id = OLD.id
+          AND deleted_at IS NULL
+          AND status = 'preliminary'
+      )
+    ) THEN
+      RAISE EXCEPTION 'Final lab results are required to complete this order';
+    END IF;
+  END IF;
+  RETURN NEW;
+END
+$function$;
+CREATE TRIGGER trigger_guard_external_lab_order_status
+  BEFORE UPDATE ON clinical_order
+  FOR EACH ROW EXECUTE FUNCTION guard_external_lab_order_status();
+
+CREATE POLICY policy_lab_result_select ON lab_result FOR SELECT
+  USING (
+    organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+    OR EXISTS (
+      SELECT 1 FROM patient_link
+      WHERE patient_link.patient_id = lab_result.patient_id
+        AND patient_link.organization_id =
+          (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+        AND patient_link.deleted_at IS NULL
+    )
+    OR EXISTS (
+      SELECT 1 FROM consent
+      WHERE consent.patient_id = lab_result.patient_id
+        AND consent.granted_to_org_id =
+          (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+        AND consent.status = 'active'
+        AND consent.revoked_at IS NULL
+        AND (consent.expires_at IS NULL OR consent.expires_at > CURRENT_TIMESTAMP)
+        AND (consent.scope->'all' = 'true'::jsonb OR consent.scope->'lab_results' = 'true'::jsonb)
+    )
+    OR EXISTS (
+      SELECT 1 FROM emergency_access
+      WHERE emergency_access.patient_id = lab_result.patient_id
+        AND emergency_access.organization_id =
+          (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+        AND emergency_access.revoked_at IS NULL
+        AND emergency_access.expires_at > CURRENT_TIMESTAMP
+    )
+  );
+CREATE POLICY policy_lab_result_insert ON lab_result FOR INSERT
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
+CREATE POLICY policy_lab_result_update ON lab_result FOR UPDATE
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)))
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
+CREATE POLICY policy_lab_result_delete ON lab_result FOR DELETE
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
+
+CREATE POLICY policy_medication_dispense_select ON medication_dispense FOR SELECT
+  USING (
+    organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+    OR EXISTS (
+      SELECT 1 FROM patient_link
+      WHERE patient_link.patient_id = medication_dispense.patient_id
+        AND patient_link.organization_id =
+          (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+        AND patient_link.deleted_at IS NULL
+    )
+    OR EXISTS (
+      SELECT 1 FROM consent
+      WHERE consent.patient_id = medication_dispense.patient_id
+        AND consent.granted_to_org_id =
+          (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+        AND consent.status = 'active'
+        AND consent.revoked_at IS NULL
+        AND (consent.expires_at IS NULL OR consent.expires_at > CURRENT_TIMESTAMP)
+        AND (
+          consent.scope->'all' = 'true'::jsonb
+          OR consent.scope->'prescriptions' = 'true'::jsonb
+          OR consent.scope->'medication_dispenses' = 'true'::jsonb
+        )
+    )
+    OR EXISTS (
+      SELECT 1 FROM emergency_access
+      WHERE emergency_access.patient_id = medication_dispense.patient_id
+        AND emergency_access.organization_id =
+          (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+        AND emergency_access.revoked_at IS NULL
+        AND emergency_access.expires_at > CURRENT_TIMESTAMP
+    )
+  );
+CREATE POLICY policy_medication_dispense_insert ON medication_dispense FOR INSERT
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
+CREATE POLICY policy_medication_dispense_update ON medication_dispense FOR UPDATE
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)))
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
+CREATE POLICY policy_medication_dispense_delete ON medication_dispense FOR DELETE
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
+
+CREATE POLICY policy_external_pharmacy_prescription_update ON prescription FOR UPDATE
+  USING (
+    organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+    OR EXISTS (
+      SELECT 1 FROM patient_link
+      WHERE patient_link.patient_id = prescription.patient_id
+        AND patient_link.organization_id =
+          (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+        AND patient_link.deleted_at IS NULL
+    )
+    OR EXISTS (
+      SELECT 1 FROM consent
+      WHERE consent.patient_id = prescription.patient_id
+        AND consent.granted_to_org_id =
+          (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+        AND consent.status = 'active'
+        AND consent.revoked_at IS NULL
+        AND (consent.expires_at IS NULL OR consent.expires_at > CURRENT_TIMESTAMP)
+        AND (consent.scope->'all' = 'true'::jsonb OR consent.scope->'prescriptions' = 'true'::jsonb)
+    )
+    OR EXISTS (
+      SELECT 1 FROM emergency_access
+      WHERE emergency_access.patient_id = prescription.patient_id
+        AND emergency_access.organization_id =
+          (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+        AND emergency_access.revoked_at IS NULL
+        AND emergency_access.expires_at > CURRENT_TIMESTAMP
+    )
+  )
+  WITH CHECK (
+    organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+    OR EXISTS (
+      SELECT 1 FROM patient_link
+      WHERE patient_link.patient_id = prescription.patient_id
+        AND patient_link.organization_id =
+          (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+        AND patient_link.deleted_at IS NULL
+    )
+    OR EXISTS (
+      SELECT 1 FROM consent
+      WHERE consent.patient_id = prescription.patient_id
+        AND consent.granted_to_org_id =
+          (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+        AND consent.status = 'active'
+        AND consent.revoked_at IS NULL
+        AND (consent.expires_at IS NULL OR consent.expires_at > CURRENT_TIMESTAMP)
+        AND (consent.scope->'all' = 'true'::jsonb OR consent.scope->'prescriptions' = 'true'::jsonb)
+    )
+    OR EXISTS (
+      SELECT 1 FROM emergency_access
+      WHERE emergency_access.patient_id = prescription.patient_id
+        AND emergency_access.organization_id =
+          (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+        AND emergency_access.revoked_at IS NULL
+        AND emergency_access.expires_at > CURRENT_TIMESTAMP
+    )
+  );
+CREATE FUNCTION guard_external_prescription_dispense() RETURNS trigger
+LANGUAGE plpgsql
+AS $function$
+DECLARE
+  tenant_id BIGINT := COALESCE(
+    NULLIF(current_setting('app.current_tenant_id', true), '')::bigint,
+    -1
+  );
+BEGIN
+  IF OLD.organization_id <> tenant_id THEN
+    IF NEW.status <> 'dispensed'
+       OR (to_jsonb(NEW) - 'status' - 'updated_at')
+          IS DISTINCT FROM (to_jsonb(OLD) - 'status' - 'updated_at') THEN
+      RAISE EXCEPTION 'External pharmacy fulfillment may only mark a prescription dispensed';
+    END IF;
+    IF NOT (
+      EXISTS (
+        SELECT 1 FROM patient_link
+        WHERE patient_link.patient_id = OLD.patient_id
+          AND patient_link.organization_id = tenant_id
+          AND patient_link.deleted_at IS NULL
+      )
+      OR EXISTS (
+        SELECT 1 FROM consent
+        WHERE consent.patient_id = OLD.patient_id
+          AND consent.granted_to_org_id = tenant_id
+          AND consent.status = 'active'
+          AND consent.revoked_at IS NULL
+          AND (consent.expires_at IS NULL OR consent.expires_at > CURRENT_TIMESTAMP)
+          AND (consent.scope->'all' = 'true'::jsonb OR consent.scope->'prescriptions' = 'true'::jsonb)
+      )
+      OR EXISTS (
+        SELECT 1 FROM emergency_access
+        WHERE emergency_access.patient_id = OLD.patient_id
+          AND emergency_access.organization_id = tenant_id
+          AND emergency_access.revoked_at IS NULL
+          AND emergency_access.expires_at > CURRENT_TIMESTAMP
+      )
+    ) THEN
+      RAISE EXCEPTION 'Active patient authorization is required for pharmacy fulfillment';
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM medication_dispense
+      WHERE prescription_id = OLD.id
+        AND organization_id = tenant_id
+        AND status = 'dispensed'
+        AND deleted_at IS NULL
+    ) THEN
+      RAISE EXCEPTION 'A completed dispense record is required to fulfill this prescription';
+    END IF;
+  END IF;
+  RETURN NEW;
+END
+$function$;
+CREATE TRIGGER trigger_guard_external_prescription_dispense
+  BEFORE UPDATE ON prescription
+  FOR EACH ROW EXECUTE FUNCTION guard_external_prescription_dispense();
 
 CREATE POLICY policy_medication_stock_select ON medication_stock FOR SELECT
   USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
@@ -1024,6 +1441,8 @@ GRANT INSERT, UPDATE, DELETE ON prescription TO vytrexa_app;
 GRANT INSERT, UPDATE, DELETE ON prescription_item TO vytrexa_app;
 GRANT INSERT, UPDATE, DELETE ON lab_order TO vytrexa_app;
 GRANT INSERT, UPDATE, DELETE ON clinical_order TO vytrexa_app;
+GRANT INSERT, UPDATE, DELETE ON lab_result TO vytrexa_app;
+GRANT INSERT, UPDATE, DELETE ON medication_dispense TO vytrexa_app;
 GRANT INSERT, UPDATE, DELETE ON medication_stock TO vytrexa_app;
 GRANT INSERT, UPDATE, DELETE ON dispense_record TO vytrexa_app;
 GRANT INSERT, UPDATE, DELETE ON appointment TO vytrexa_app;
