@@ -1,4 +1,4 @@
-import { Activity, ClipboardList, FilePlus2, FlaskConical, Pill, Save } from 'lucide-react'
+import { Activity, BrainCircuit, ClipboardList, FilePlus2, FlaskConical, Pill, Save } from 'lucide-react'
 import axios from 'axios'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
@@ -25,7 +25,7 @@ import type {
 } from '../../types/clinical'
 import { formatDateTime } from '../../utils/format'
 
-type ChartTab = 'chart' | 'diagnoses' | 'prescriptions' | 'orders'
+type ChartTab = 'chart' | 'diagnoses' | 'prescriptions' | 'orders' | 'ai'
 
 const vitalFields: [string, string, string][] = [
   ['blood_pressure', 'Blood pressure', 'e.g. 120/80 mmHg'],
@@ -42,7 +42,16 @@ const tabs: [ChartTab, string, typeof Activity][] = [
   ['diagnoses', 'Diagnoses', ClipboardList],
   ['prescriptions', 'Prescriptions', Pill],
   ['orders', 'Lab & imaging', FlaskConical],
+  ['ai', 'AI summary', BrainCircuit],
 ]
+
+interface EncounterSummaryResponse {
+  summary: string | null
+  disclaimer: string
+  error?: string
+}
+
+const aiDisclaimer = 'Advisory only: this AI-generated summary is not a diagnosis or treatment recommendation. A qualified clinician must review all source records and make independent clinical decisions.'
 
 function isForbidden(error: unknown): boolean {
   return axios.isAxiosError(error) && error.response?.status === 403
@@ -71,11 +80,16 @@ export function EncounterDetailPage() {
   const [diagnosisForm, setDiagnosisForm] = useState({ icd10_code: '', description: '', diagnosis_type: 'primary' })
   const [prescriptionForm, setPrescriptionForm] = useState({ medication_name: '', dosage: '', frequency: '', duration_days: '', instructions: '' })
   const [orderForm, setOrderForm] = useState({ order_type: 'lab', loinc_code: '', test_name: '', priority: 'routine', notes: '' })
+  const [aiSummary, setAiSummary] = useState('')
+  const [aiError, setAiError] = useState('')
+  const [aiDisclaimerText, setAiDisclaimerText] = useState(aiDisclaimer)
+  const [isSummarizing, setIsSummarizing] = useState(false)
 
   const canUpdate = hasPermission('clinical.update')
   const canCreate = hasPermission('clinical.create')
   const canViewLab = hasPermission('lab.view')
   const canViewPatients = hasPermission('patients.view')
+  const canSummarize = hasPermission('ai_assistant.summarize')
 
   const loadEncounter = useCallback(async () => {
     if (!Number.isInteger(encounterId) || encounterId < 1) {
@@ -257,6 +271,30 @@ export function EncounterDetailPage() {
     }
   }
 
+  async function requestAiSummary() {
+    setIsSummarizing(true)
+    setAiError('')
+    setAiSummary('')
+    try {
+      const response = await apiClient.post<EncounterSummaryResponse>(`/api/ai/summarize-encounter/${encounterId}/`)
+      setAiSummary(response.data.summary ?? '')
+      setAiDisclaimerText(response.data.disclaimer || aiDisclaimer)
+    } catch (error) {
+      setAiError(getApiErrorMessage(error))
+      if (axios.isAxiosError(error)) {
+        const data: unknown = error.response?.data
+        if (data && typeof data === 'object' && 'disclaimer' in data && typeof data.disclaimer === 'string') {
+          setAiDisclaimerText(data.disclaimer)
+        }
+        if (isForbidden(error)) {
+          setShowAccessGate(true)
+        }
+      }
+    } finally {
+      setIsSummarizing(false)
+    }
+  }
+
   if (isLoading) return <LoadingState label="Loading encounter and scoped clinical records…" />
 
   if (loadError || !encounter) {
@@ -299,7 +337,7 @@ export function EncounterDetailPage() {
       )}
 
       <div className="flex flex-wrap gap-2 border-b border-slate-200">
-        {tabs.map(([key, label, Icon]) => (
+        {tabs.filter(([key]) => key !== 'ai' || canSummarize).map(([key, label, Icon]) => (
           <button key={key} type="button" onClick={() => setTab(key)} className={`inline-flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold ${tab === key ? 'border-teal-700 text-teal-800' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>
             <Icon size={16} />
             {label}
@@ -459,6 +497,27 @@ export function EncounterDetailPage() {
             )}
           </Panel>
         </div>
+      )}
+
+      {tab === 'ai' && canSummarize && (
+        <Panel title="AI encounter summary" description="A local Ollama model summarizes the authorized encounter chart. Review all source records independently.">
+          <div className="space-y-4">
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">
+              <p className="font-semibold">Advisory only</p>
+              <p>{aiDisclaimerText}</p>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="max-w-2xl text-sm leading-6 text-slate-500">The summary is generated on request and is not saved as part of the medical record.</p>
+              <PrimaryButton disabled={isSummarizing} onClick={() => void requestAiSummary()}>
+                <BrainCircuit size={16} />
+                {isSummarizing ? 'Generating summary…' : aiSummary ? 'Generate again' : 'Generate summary'}
+              </PrimaryButton>
+            </div>
+            {aiError && <ErrorAlert>{aiError}{aiError.toLowerCase().includes('unavailable') ? ' Check that the local Ollama service is running, then try again.' : ''}</ErrorAlert>}
+            {aiSummary && <div className="rounded-xl border border-slate-200 bg-slate-50 p-5"><h3 className="mb-2 text-sm font-semibold text-slate-800">Generated summary</h3><p className="whitespace-pre-wrap text-sm leading-7 text-slate-700">{aiSummary}</p></div>}
+            {!aiSummary && !aiError && <EmptyState title="No summary generated" description="Request a summary to review a concise overview of authorized encounter notes, vitals, diagnoses, prescriptions, and laboratory results." />}
+          </div>
+        </Panel>
       )}
     </div>
   )

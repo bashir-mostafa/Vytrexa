@@ -4,13 +4,17 @@ import { PermissionGuard } from './components/PermissionGuard'
 import { ProtectedRoute } from './components/ProtectedRoute'
 import { DashboardPage } from './pages/DashboardPage'
 import { LoginPage } from './pages/LoginPage'
-import { ModulePage } from './pages/ModulePage'
 import { PatientsDirectoryPage } from './pages/patients/PatientsDirectoryPage'
 import { PatientProfilePage } from './pages/patients/PatientProfilePage'
 import { EncountersPage } from './pages/clinical/EncountersPage'
 import { EncounterDetailPage } from './pages/clinical/EncounterDetailPage'
+import { DiagnosticsPage } from './pages/diagnostics/DiagnosticsPage'
+import { PharmacyPage } from './pages/pharmacy/PharmacyPage'
+import { OperationsPage } from './pages/operations/OperationsPage'
+import { StaffPage } from './pages/staff/StaffPage'
+import { AuditLogsPage } from './pages/audit/AuditLogsPage'
+import { MinistryGovernancePage } from './pages/ministry/MinistryGovernancePage'
 import { useAuth } from './context/AuthContext'
-import { navigationItems } from './config/navigation'
 
 function HomeRedirect() {
   const { isLoading, user } = useAuth()
@@ -68,17 +72,12 @@ export default function App() {
               </PermissionGuard>
             }
           />
-          {navigationItems.filter((item) => item.path !== '/patients' && item.path !== '/clinical').map((item) => (
-            <Route
-              key={item.path}
-              path={item.path.slice(1)}
-              element={
-                <PermissionGuard requiredPermissions={item.requiredPermissions}>
-                  <ModulePage item={item} />
-                </PermissionGuard>
-              }
-            />
-          ))}
+          <Route path="/diagnostics" element={<PermissionGuard requiredPermissions={['lab.view']}><DiagnosticsPage /></PermissionGuard>} />
+          <Route path="/pharmacy" element={<PermissionGuard requiredPermissions={['pharmacy.view']}><PharmacyPage /></PermissionGuard>} />
+          <Route path="/operations" element={<PermissionGuard requiredPermissions={['operations.appointments.view', 'operations.billing.view', 'operations.beds.view', 'operations.stock.view']}><OperationsPage /></PermissionGuard>} />
+          <Route path="/staff" element={<PermissionGuard requiredPermissions={['memberships.manage', 'users.view', 'permissions.manage']}><StaffPage /></PermissionGuard>} />
+          <Route path="/audit-logs" element={<PermissionGuard requiredPermissions={['audit.view']}><AuditLogsPage /></PermissionGuard>} />
+          <Route path="/ministry-governance" element={<PermissionGuard requiredPermissions={['ministry.view']}><MinistryGovernancePage /></PermissionGuard>} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Route>

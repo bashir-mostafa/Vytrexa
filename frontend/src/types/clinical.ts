@@ -75,8 +75,11 @@ export interface ClinicalOrder {
 
 export interface LabResult {
   id: number
+  organization: number
   clinical_order: number
   patient: number
+  performed_by: number
+  verified_by: number | null
   loinc_code: string
   result_value: string
   unit: string
@@ -86,4 +89,7 @@ export interface LabResult {
   interpretation: string
   status: 'preliminary' | 'final' | 'amended'
   reported_at: string
+  deleted_at: string | null
+  created_at: string
+  updated_at: string
 }

@@ -1,5 +1,6 @@
 import {
   Activity,
+  CalendarDays,
   FlaskConical,
   Landmark,
   Pill,
@@ -49,6 +50,21 @@ export const navigationItems: NavigationItem[] = [
     requiredPermissions: ['clinical.view'],
     moduleKeys: ['clinical', 'encounters'],
     facilityTypes: ['hospital', 'clinic'],
+  },
+  {
+    id: 'operations',
+    title: 'Operations',
+    path: '/operations',
+    description: 'Appointments, billing, medication stock, wards, and bed admissions.',
+    icon: CalendarDays,
+    requiredPermissions: [
+      'operations.appointments.view',
+      'operations.billing.view',
+      'operations.beds.view',
+      'operations.stock.view',
+    ],
+    moduleKeys: ['operations'],
+    facilityTypes: ['hospital', 'clinic', 'pharmacy'],
   },
   {
     id: 'diagnostics',
