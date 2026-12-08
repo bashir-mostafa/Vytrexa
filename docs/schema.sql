@@ -122,6 +122,11 @@ CREATE TABLE master_patient (
   birth_place VARCHAR(150),
   gender VARCHAR(10) NOT NULL,
   phone VARCHAR(50),
+  blood_type VARCHAR(3) NOT NULL DEFAULT '',
+  allergies JSONB NOT NULL DEFAULT '[]',
+  chronic_conditions JSONB NOT NULL DEFAULT '[]',
+  is_active BOOLEAN NOT NULL DEFAULT true,
+  deleted_at TIMESTAMPTZ,
   merged_into_id BIGINT REFERENCES master_patient(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
@@ -136,6 +141,79 @@ CREATE TABLE patient (
   created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
   UNIQUE(organization_id, local_mrn)
+);
+
+CREATE TABLE patient_link (
+  id BIGSERIAL PRIMARY KEY,
+  patient_id BIGINT NOT NULL REFERENCES master_patient(id) ON DELETE CASCADE,
+  organization_id BIGINT NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
+  local_mrn VARCHAR(64) NOT NULL,
+  is_primary BOOLEAN NOT NULL DEFAULT false,
+  linked_by_id BIGINT REFERENCES app_user(id) ON DELETE SET NULL,
+  deleted_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT uq_patient_link_org_mrn UNIQUE (organization_id, local_mrn)
+);
+
+CREATE UNIQUE INDEX uq_patient_link_primary
+  ON patient_link(organization_id, patient_id)
+  WHERE is_primary = true AND deleted_at IS NULL;
+
+CREATE TABLE match_candidate (
+  id BIGSERIAL PRIMARY KEY,
+  source_patient_id BIGINT NOT NULL REFERENCES master_patient(id) ON DELETE CASCADE,
+  target_patient_id BIGINT NOT NULL REFERENCES master_patient(id) ON DELETE CASCADE,
+  similarity_score NUMERIC(5, 4) NOT NULL,
+  match_reasons JSONB NOT NULL DEFAULT '[]',
+  status VARCHAR(20) NOT NULL DEFAULT 'pending'
+    CHECK (status IN ('pending', 'confirmed', 'rejected')),
+  reviewed_by_id BIGINT REFERENCES app_user(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT uq_match_candidate_pair UNIQUE (source_patient_id, target_patient_id),
+  CONSTRAINT ck_match_candidate_distinct CHECK (source_patient_id <> target_patient_id)
+);
+
+CREATE TABLE access_request (
+  id BIGSERIAL PRIMARY KEY,
+  patient_id BIGINT NOT NULL REFERENCES master_patient(id) ON DELETE CASCADE,
+  organization_id BIGINT NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
+  requested_by_id BIGINT NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  reason TEXT NOT NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'pending'
+    CHECK (status IN ('pending', 'approved', 'rejected', 'expired')),
+  expires_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE consent (
+  id BIGSERIAL PRIMARY KEY,
+  patient_id BIGINT NOT NULL REFERENCES master_patient(id) ON DELETE CASCADE,
+  organization_id BIGINT NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
+  granted_to_org_id BIGINT NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
+  granted_by_user_id BIGINT REFERENCES app_user(id) ON DELETE SET NULL,
+  scope JSONB NOT NULL DEFAULT '{}',
+  status VARCHAR(20) NOT NULL DEFAULT 'active'
+    CHECK (status IN ('active', 'revoked', 'expired')),
+  granted_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  expires_at TIMESTAMPTZ,
+  revoked_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE emergency_access (
+  id BIGSERIAL PRIMARY KEY,
+  patient_id BIGINT NOT NULL REFERENCES master_patient(id) ON DELETE CASCADE,
+  organization_id BIGINT NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
+  accessed_by_id BIGINT NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  reason TEXT NOT NULL,
+  justification_code VARCHAR(50) NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  revoked_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE consent_record (
@@ -431,6 +509,10 @@ ALTER TABLE ward ENABLE ROW LEVEL SECURITY;
 ALTER TABLE bed ENABLE ROW LEVEL SECURITY;
 ALTER TABLE bed_admission ENABLE ROW LEVEL SECURITY;
 -- MPI tables
+ALTER TABLE patient_link ENABLE ROW LEVEL SECURITY;
+ALTER TABLE access_request ENABLE ROW LEVEL SECURITY;
+ALTER TABLE consent ENABLE ROW LEVEL SECURITY;
+ALTER TABLE emergency_access ENABLE ROW LEVEL SECURITY;
 ALTER TABLE consent_record ENABLE ROW LEVEL SECURITY;
 ALTER TABLE emergency_access_log ENABLE ROW LEVEL SECURITY;
 -- RBAC tables
@@ -457,6 +539,10 @@ ALTER TABLE ward FORCE ROW LEVEL SECURITY;
 ALTER TABLE bed FORCE ROW LEVEL SECURITY;
 ALTER TABLE bed_admission FORCE ROW LEVEL SECURITY;
 -- MPI tables
+ALTER TABLE patient_link FORCE ROW LEVEL SECURITY;
+ALTER TABLE access_request FORCE ROW LEVEL SECURITY;
+ALTER TABLE consent FORCE ROW LEVEL SECURITY;
+ALTER TABLE emergency_access FORCE ROW LEVEL SECURITY;
 ALTER TABLE consent_record FORCE ROW LEVEL SECURITY;
 ALTER TABLE emergency_access_log FORCE ROW LEVEL SECURITY;
 -- RBAC tables
@@ -636,6 +722,46 @@ CREATE POLICY policy_bed_admission_update ON bed_admission FOR UPDATE
   WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
 
 -- MPI Tables RLS Policies
+CREATE POLICY policy_patient_link_tenant ON patient_link FOR ALL
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)))
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
+
+CREATE POLICY policy_access_request_tenant ON access_request FOR ALL
+  USING (
+    organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+    OR EXISTS (
+      SELECT 1 FROM patient_link
+      WHERE patient_link.patient_id = access_request.patient_id
+        AND patient_link.organization_id =
+          (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+        AND patient_link.deleted_at IS NULL
+    )
+  )
+  WITH CHECK (
+    organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+    OR EXISTS (
+      SELECT 1 FROM patient_link
+      WHERE patient_link.patient_id = access_request.patient_id
+        AND patient_link.organization_id =
+          (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+        AND patient_link.deleted_at IS NULL
+    )
+  );
+
+CREATE POLICY policy_consent_tenant ON consent FOR ALL
+  USING (
+    organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+    OR granted_to_org_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+  )
+  WITH CHECK (
+    organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+    OR granted_to_org_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
+  );
+
+CREATE POLICY policy_emergency_access_tenant ON emergency_access FOR ALL
+  USING (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)))
+  WITH CHECK (organization_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
+
 CREATE POLICY policy_consent_record_select ON consent_record FOR SELECT
   USING (grantor_org_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1))
       OR grantee_org_id = (SELECT COALESCE(NULLIF(current_setting('app.current_tenant_id', true), '')::bigint, -1)));
@@ -721,6 +847,11 @@ GRANT INSERT, UPDATE, DELETE ON membership_group TO vytrexa_app;
 GRANT INSERT, UPDATE, DELETE ON session TO vytrexa_app;
 GRANT INSERT, UPDATE, DELETE ON master_patient TO vytrexa_app;
 GRANT INSERT, UPDATE, DELETE ON patient TO vytrexa_app;
+GRANT INSERT, UPDATE, DELETE ON patient_link TO vytrexa_app;
+GRANT INSERT, UPDATE, DELETE ON match_candidate TO vytrexa_app;
+GRANT INSERT, UPDATE, DELETE ON access_request TO vytrexa_app;
+GRANT INSERT, UPDATE, DELETE ON consent TO vytrexa_app;
+GRANT INSERT, UPDATE, DELETE ON emergency_access TO vytrexa_app;
 GRANT INSERT, UPDATE, DELETE ON consent_record TO vytrexa_app;
 GRANT INSERT, UPDATE, DELETE ON emergency_access_log TO vytrexa_app;
 GRANT INSERT, UPDATE, DELETE ON encounter TO vytrexa_app;
