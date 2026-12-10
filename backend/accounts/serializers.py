@@ -10,6 +10,9 @@ from rest_framework_simplejwt.serializers import (
 )
 from accounts.models import User, ProfessionalLicense, PermissionGroup, Membership, MembershipGroup, Session, AuditLog
 from core.models import Organization, Department
+from core.context import get_current_tenant_id
+import secrets
+import string
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -141,13 +144,13 @@ def get_active_membership(user, organization_id=None):
 def add_auth_context_claims(token, user, membership=None, organization_id=None):
     if organization_id is not None:
         active_org_id = organization_id
-    elif membership:
+    elif membership and hasattr(membership, 'organization_id'):
         active_org_id = membership.organization_id
     else:
         active_org_id = user.organization_id
     roles = []
     permissions = {}
-    if membership:
+    if membership and hasattr(membership, 'membership_groups'):
         roles = list(
             membership.membership_groups.values_list('permission_group__name', flat=True)
         )
@@ -158,8 +161,9 @@ def add_auth_context_claims(token, user, membership=None, organization_id=None):
     token['username'] = user.username
     token['full_name'] = user.full_name
     token['is_ministry_staff'] = user.is_ministry_staff
+    token['is_superuser'] = user.is_superuser
     token['org_id'] = active_org_id
-    token['membership_id'] = membership.id if membership else None
+    token['membership_id'] = membership.id if membership and hasattr(membership, 'id') else None
     token['roles'] = roles
     token['permissions'] = permissions
     return token
@@ -247,7 +251,7 @@ class PermissionGroupSerializer(serializers.ModelSerializer):
             'is_system', 'deleted_at', 'created_at', 'updated_at'
         ]
         read_only_fields = [
-            'id', 'organization', 'is_system', 'deleted_at', 'created_at', 'updated_at'
+            'id', 'is_system', 'deleted_at', 'created_at', 'updated_at'
         ]
 
 
@@ -430,3 +434,256 @@ class SwitchOrgSerializer(serializers.Serializer):
     """Serializer for organization switching."""
     
     organization_id = serializers.IntegerField()
+
+
+class UserOnboardSerializer(serializers.Serializer):
+    """Serializer for unified user onboarding (create user + membership)."""
+    
+    full_name = serializers.CharField(max_length=255)
+    email = serializers.EmailField()
+    password = serializers.CharField(write_only=True, min_length=8, required=False, allow_blank=True)
+    organization_id = serializers.IntegerField(required=False, allow_null=True)
+    permission_group_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1),
+        required=False,
+        default=list,
+    )
+    department_id = serializers.IntegerField(required=False, allow_null=True)
+    is_primary = serializers.BooleanField(default=True)
+    must_change_password = serializers.BooleanField(default=True)
+    link_existing = serializers.BooleanField(default=False)
+    
+    def validate(self, attrs):
+        request = self.context.get('request')
+        is_ministry = getattr(request.user, 'is_ministry_staff', False) or getattr(request.user, 'is_superuser', False)
+        
+        # Check if user is trying to assign to a different organization
+        organization_id = attrs.get('organization_id')
+        if not is_ministry and organization_id is not None:
+            tenant_id = get_current_tenant_id()
+            if tenant_id and organization_id != tenant_id:
+                raise serializers.ValidationError({
+                    'organization_id': 'يمكنك فقط إنشاء مستخدمين في منشأتك النشطة.'
+                })
+        
+        # Ministry staff can create users without organization (for ministry staff)
+        if is_ministry and organization_id is None:
+            # Allow, this creates a ministry staff user
+            pass
+        elif organization_id is None:
+            raise serializers.ValidationError({
+                'organization_id': 'يجب تحديد منشأة للمستخدم.'
+            })
+        
+        # Check if email exists
+        email = attrs.get('email')
+        existing_user = User.objects.filter(email=email).first()
+        if existing_user and not attrs.get('link_existing'):
+            raise serializers.ValidationError({
+                'email': 'هذا البريد الإلكتروني مسجل مسبقاً. استخدم خيار "ربط مستخدم موجود" أو مرر link_existing=true.'
+            })
+        
+        return attrs
+    
+    @transaction.atomic
+    def create(self, validated_data):
+        request = self.context.get('request')
+        is_ministry = getattr(request.user, 'is_ministry_staff', False) or getattr(request.user, 'is_superuser', False)
+        
+        email = validated_data['email']
+        full_name = validated_data['full_name']
+        password = validated_data.get('password')
+        organization_id = validated_data.get('organization_id')
+        permission_group_ids = validated_data.get('permission_group_ids', [])
+        department_id = validated_data.get('department_id')
+        is_primary = validated_data.get('is_primary', True)
+        must_change_password = validated_data.get('must_change_password', True)
+        link_existing = validated_data.get('link_existing', False)
+        
+        # Generate username from email
+        base_username = email.split('@')[0]
+        username = base_username
+        counter = 1
+        while User.objects.filter(username=username).exists():
+            username = f"{base_username}{counter}"
+            counter += 1
+        
+        # Generate temporary password if not provided
+        temp_password = None
+        if not password:
+            temp_password = ''.join(secrets.choice(string.ascii_letters + string.digits + '!@#$%') for _ in range(12))
+            password = temp_password
+        
+        # Check if user exists (for linking)
+        existing_user = User.objects.filter(email=email).first()
+        if existing_user and link_existing:
+            user = existing_user
+        else:
+            # Create new user
+            user = User.objects.create(
+                username=username,
+                email=email,
+                full_name=full_name,
+                is_ministry_staff=bool(organization_id is None and is_ministry),
+                organization_id=organization_id,
+                default_department_id=department_id,
+                is_active=True,
+            )
+            user.set_password(password)
+            user.save(update_fields=['password'])
+        
+        # Create membership if organization specified
+        membership = None
+        if organization_id:
+            organization = Organization.objects.filter(id=organization_id).first()
+            if not organization:
+                raise Exception(f"Organization not found with ID: {organization_id}")
+            
+            # Check for existing active membership
+            existing_membership = Membership.objects.filter(
+                user=user,
+                organization_id=organization_id,
+                is_active=True,
+                deleted_at__isnull=True,
+            ).first()
+            
+            if existing_membership:
+                membership = existing_membership
+                # Update permission groups if provided
+                if permission_group_ids:
+                    groups = PermissionGroup.all_objects.filter(
+                        pk__in=permission_group_ids,
+                        deleted_at__isnull=True,
+                    ).filter(
+                        Q(organization=organization) | Q(organization__isnull=True)
+                    )
+                    MembershipGroup.objects.filter(membership=membership).delete()
+                    MembershipGroup.objects.bulk_create([
+                        MembershipGroup(membership=membership, permission_group=group)
+                        for group in groups
+                    ])
+            else:
+                membership = Membership.objects.create(
+                    user=user,
+                    organization=organization,
+                    is_active=True,
+                    is_primary=is_primary,
+                )
+                if permission_group_ids:
+                    groups = PermissionGroup.all_objects.filter(
+                        pk__in=permission_group_ids,
+                        deleted_at__isnull=True,
+                    ).filter(
+                        Q(organization=organization) | Q(organization__isnull=True)
+                    )
+                    MembershipGroup.objects.bulk_create([
+                        MembershipGroup(membership=membership, permission_group=group)
+                        for group in groups
+                    ])
+        
+        # Audit log
+        AuditLog.objects.create(
+            user=request.user,
+            organization_id=organization_id,
+            action='CREATE',
+            resource='user',
+            resource_id=str(user.pk),
+            metadata={
+                'email': user.email,
+                'full_name': user.full_name,
+                'is_ministry_staff': user.is_ministry_staff,
+                'temp_password_generated': temp_password is not None,
+            },
+        )
+        
+        if membership:
+            AuditLog.objects.create(
+                user=request.user,
+                organization_id=organization_id,
+                action='CREATE',
+                resource='membership',
+                resource_id=str(membership.pk),
+                metadata={'is_primary': is_primary},
+            )
+        
+        # Return user with temp password if generated
+        result = {
+            'user': UserSerializer(user, context=self.context).data,
+            'membership': MembershipSerializer(membership, context=self.context).data if membership else None,
+            'temp_password': temp_password,
+        }
+        
+        return result
+
+
+class UserLookupSerializer(serializers.Serializer):
+    """Serializer for user lookup by email or national ID."""
+    
+    query = serializers.CharField(max_length=255)
+    
+    def validate_query(self, value):
+        # Exact match only
+        return value.strip()
+
+
+class UserStatusSerializer(serializers.ModelSerializer):
+    """Serializer for updating user status (admin only)."""
+    
+    class Meta:
+        model = User
+        fields = ['full_name', 'email', 'is_active', 'default_department']
+    
+    def validate_email(self, value):
+        if User.objects.filter(email=value).exclude(pk=self.instance.pk).exists():
+            raise serializers.ValidationError('هذا البريد الإلكتروني مستخدم بالفعل.')
+        return value
+
+
+class AdminPasswordResetSerializer(serializers.Serializer):
+    """Serializer for admin password reset."""
+    
+    new_password = serializers.CharField(write_only=True, min_length=8, required=False, allow_blank=True)
+    must_change_password = serializers.BooleanField(default=True)
+    
+    @transaction.atomic
+    def save(self, **kwargs):
+        user = self.instance
+        new_password = self.validated_data.get('new_password')
+        must_change_password = self.validated_data.get('must_change_password', True)
+        
+        # Generate temporary password if not provided
+        temp_password = None
+        if not new_password:
+            temp_password = ''.join(secrets.choice(string.ascii_letters + string.digits + '!@#$%') for _ in range(12))
+            new_password = temp_password
+        
+        user.set_password(new_password)
+        user.must_change_password = must_change_password
+        user.save(update_fields=['password', 'must_change_password', 'updated_at'])
+        
+        # Audit log
+        request = self.context.get('request')
+        AuditLog.objects.create(
+            user=request.user,
+            organization_id=get_current_tenant_id() or user.organization_id,
+            action='UPDATE',
+            resource='user',
+            resource_id=str(user.pk),
+            metadata={'action': 'admin_password_reset', 'temp_password_generated': temp_password is not None},
+        )
+        
+        return {
+            'detail': 'تم إعادة تعيين كلمة المرور بنجاح.',
+            'temp_password': temp_password,
+        }
+
+
+class PermissionCatalogSerializer(serializers.Serializer):
+    """Serializer for permission catalog endpoint."""
+    
+    code = serializers.CharField()
+    label_ar = serializers.CharField()
+    label_en = serializers.CharField()
+    module = serializers.CharField()
+    is_preset = serializers.BooleanField()
+    preset_groups = serializers.ListField(child=serializers.CharField())

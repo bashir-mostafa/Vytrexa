@@ -1,4 +1,4 @@
-import { Building2, ChevronDown } from 'lucide-react'
+import { Building2, ChevronDown, Crown } from 'lucide-react'
 import { useState } from 'react'
 import { getApiErrorMessage } from '../api/client'
 import { useAuth } from '../context/AuthContext'
@@ -31,22 +31,28 @@ export function OrganizationSwitcher() {
     }
   }
 
+  // Superusers and ministry staff can see ALL active organizations
+  const isSuperOrMinistry = is_ministry_staff || user?.is_superuser
   const activeMemberships = user?.memberships.filter(
     (membership) => membership.is_active,
   ) ?? []
-  const switchableOrganizations = is_ministry_staff
-    ? organizations.filter((organization) =>
+  
+  // For superusers/ministry: show all active organizations
+  // For regular users: only show organizations they have active membership in
+  const switchableOrganizations = isSuperOrMinistry
+    ? organizations.filter((org) => org.is_active)
+    : organizations.filter((organization) =>
         activeMemberships.some((membership) => membership.organization === organization.id),
       )
-    : organizations
-  const ministryWithoutFacilityMembership = is_ministry_staff && activeMemberships.length === 0
+  
+  const ministryWithoutFacilityMembership = isSuperOrMinistry && activeMemberships.length === 0 && active_organization_id === null
   const canSwitch = switchableOrganizations.length > 1
 
-  if (ministryWithoutFacilityMembership) {
+  if (ministryWithoutFacilityMembership && organizations.length === 0) {
     return (
       <div className="flex min-h-11 items-center gap-2 rounded-xl border border-indigo-100 bg-indigo-50 px-3 text-sm font-semibold text-indigo-900">
         <Building2 size={17} aria-hidden="true" />
-        بوابة الوزارة · لا توجد منشأة محددة
+        بوابة الوزارة · لا توجد منشآت متاحة
       </div>
     )
   }
@@ -70,9 +76,15 @@ export function OrganizationSwitcher() {
           {switchableOrganizations.map((organization) => (
             <option key={organization.id} value={organization.id}>
               {organization.name} · {facilityTypeLabels[organization.org_type] ?? 'منشأة'}
+              {isSuperOrMinistry && organization.id !== active_organization_id && !activeMemberships.some(m => m.organization === organization.id) && (
+                <span className="ml-1"> (إشراف)</span>
+              )}
             </option>
           ))}
         </select>
+        {isSuperOrMinistry && active_organization_id && (
+          <Crown className="pointer-events-none absolute start-8 top-1/2 -translate-y-1/2 text-amber-500" size={14} aria-label="وضع الإشراف" />
+        )}
         <ChevronDown className="pointer-events-none absolute end-3 text-slate-400" size={16} aria-hidden="true" />
         {isSwitching && (
           <span className="absolute -end-6 h-4 w-4 animate-spin rounded-full border-2 border-teal-700 border-t-transparent" />
@@ -87,6 +99,9 @@ export function OrganizationSwitcher() {
         <p className="mt-1 truncate ps-1 text-[11px] text-slate-500">
           {facilityTypeLabels[activeOrganization.org_type] ?? 'منشأة'}
           {activeOrganization.is_primary ? ' · المنشأة الرئيسية' : ''}
+          {isSuperOrMinistry && !activeMemberships.some(m => m.organization === activeOrganization.id) && (
+            <span className="ml-1 text-amber-600">(إشراف)</span>
+          )}
         </p>
       )}
     </div>

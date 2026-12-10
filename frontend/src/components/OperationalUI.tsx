@@ -307,6 +307,10 @@ const statusLabels: Record<string, string> = {
   AI_SUMMARY: 'ملخص بالذكاء الاصطناعي',
 }
 
+export { OrganizationFormModal } from './OrganizationFormModal'
+export { PermissionMatrixSelector } from './PermissionMatrixSelector'
+export { UserOnboardingModal } from './UserOnboardingModal'
+
 export function getStatusLabel(value: string): string {
   return statusLabels[value] ?? value.replaceAll('_', ' ')
 }

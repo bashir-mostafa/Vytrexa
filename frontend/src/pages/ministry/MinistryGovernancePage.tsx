@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { BadgeCheck, Building2, Landmark, Pencil, Plus } from 'lucide-react'
+import { BadgeCheck, Building2, Landmark, Pencil, Plus, UserPlus, Users } from 'lucide-react'
 import { apiClient, getApiErrorMessage } from '../../api/client'
+import { PermissionGroupsManager } from '../../components/PermissionGroupsManager'
 import {
   EmptyState,
   ErrorAlert,
@@ -9,9 +10,12 @@ import {
   PrimaryButton,
   StatusBadge,
   SuccessAlert,
+  UserOnboardingModal,
 } from '../../components/OperationalUI'
 import { formatDate } from '../../utils/format'
 import { facilityTypeLabels, moduleLabels, roleLabel } from '../../utils/labels'
+import { useAuth } from '../../context/AuthContext'
+import { useNavigate } from 'react-router-dom'
 
 interface FacilityDepartment {
   id: number
@@ -118,6 +122,9 @@ interface MinistryStatistics {
 }
 
 export function MinistryGovernancePage() {
+  const { switchOrganization } = useAuth()
+  const navigate = useNavigate()
+
   const [facilities, setFacilities] = useState<FacilityNode[]>([])
   const [licenses, setLicenses] = useState<ProfessionalLicense[]>([])
   const [statistics, setStatistics] = useState<MinistryStatistics | null>(null)
@@ -130,6 +137,8 @@ export function MinistryGovernancePage() {
   const [facilityForm, setFacilityForm] = useState<FacilityForm>(blankFacilityForm)
   const [editingFacility, setEditingFacility] = useState<FacilityNode | null>(null)
   const [facilityFormOpen, setFacilityFormOpen] = useState(false)
+  const [userOnboardingOpen, setUserOnboardingOpen] = useState(false)
+  const [userOnboardingDefaultOrg, setUserOnboardingDefaultOrg] = useState<number | null>(null)
 
   const loadData = useCallback(async () => {
     setLoading(true)
@@ -240,13 +249,29 @@ export function MinistryGovernancePage() {
     }
   }
 
+  // Open UserOnboardingModal with default organization
+  const openUserOnboarding = useCallback((organizationId?: number) => {
+    setUserOnboardingDefaultOrg(organizationId ?? null)
+    setUserOnboardingOpen(true)
+  }, [])
+
+  // Switch to organization and navigate to staff page
+  const handleSwitchOrg = useCallback(async (organizationId: number) => {
+    try {
+      await switchOrganization(organizationId)
+      navigate('/staff')
+    } catch (error) {
+      setActionError(getApiErrorMessage(error))
+    }
+  }, [switchOrganization, navigate])
+
   return (
     <div className="space-y-6">
       <PageHeader
         eyebrow="حوكمة الوزارة"
         title="الإشراف على المنشآت"
         description="راجع التسلسل الهرمي للمنشآت وحالة التراخيص المهنية والإحصاءات المجمّعة المحمية للخصوصية."
-        action={<div className="flex flex-wrap items-center gap-2"><button type="button" onClick={startCreateFacility} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"><Plus size={15} />إضافة منشأة</button><span className="inline-flex items-center gap-2 rounded-full bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-800"><Landmark size={15} /> بيانات مجمّعة فقط</span></div>}
+        action={<div className="flex flex-wrap items-center gap-2"><button type="button" onClick={startCreateFacility} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"><Plus size={15} />إضافة منشأة</button><button type="button" onClick={() => openUserOnboarding()} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-indigo-700 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-800"><UserPlus size={15} />إنشاء حساب مستخدم / مدير منشأة</button><span className="inline-flex items-center gap-2 rounded-full bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-800"><Landmark size={15} /> بيانات مجمّعة فقط</span></div>}
       />
       {loadError && <ErrorAlert>{loadError}</ErrorAlert>}
       {actionError && <ErrorAlert>{actionError}</ErrorAlert>}
@@ -316,7 +341,7 @@ export function MinistryGovernancePage() {
           <EmptyState title="لا توجد منشآت متاحة" description="ستظهر هنا سجلات المنشآت المصرح بها." />
         ) : (
           <div className="space-y-2">
-            {facilities.map((facility) => <FacilityTree key={facility.id} facility={facility} depth={0} onEdit={startEditFacility} />)}
+            {facilities.map((facility) => <FacilityTree key={facility.id} facility={facility} depth={0} onEdit={startEditFacility} onOpenOnboarding={openUserOnboarding} onSwitchOrg={handleSwitchOrg} />)}
           </div>
         )}
       </Panel>
@@ -372,7 +397,17 @@ export function MinistryGovernancePage() {
           </div>
         </Panel>
       )}
+      
+      <PermissionGroupsManager mode="ministry" />
+
       <p className="flex items-center gap-2 text-xs text-slate-500"><Building2 size={14} /> تعرض واجهات الوزارة بيانات المنشآت والأعداد المجمّعة فقط.</p>
+
+      {/* User Onboarding Modal */}
+      <UserOnboardingModal
+        isOpen={userOnboardingOpen}
+        onClose={() => setUserOnboardingOpen(false)}
+        defaultOrganizationId={userOnboardingDefaultOrg}
+      />
     </div>
   )
 }
@@ -385,18 +420,22 @@ function FacilityTree({
   facility,
   depth,
   onEdit,
+  onOpenOnboarding,
+  onSwitchOrg,
 }: {
   facility: FacilityNode
   depth: number
   onEdit: (facility: FacilityNode) => void
+  onOpenOnboarding: (organizationId?: number) => void
+  onSwitchOrg: (organizationId: number) => void
 }) {
   const modules = Object.entries(facility.enabled_modules ?? {}).filter(([, enabled]) => enabled).map(([name]) => name)
   return (
     <div>
       <article style={{ marginInlineStart: `${depth * 1.25}rem` }} className="rounded-xl border border-slate-200 bg-white p-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="font-semibold text-slate-800">{facility.name}</p>
+          <div onClick={() => { if (facility.id !== undefined) onSwitchOrg(facility.id); }} className="cursor-pointer hover:bg-teal-50 rounded-lg p-1 -m-1 transition-colors">
+            <p className="font-semibold text-slate-800 hover:text-teal-700 underline-offset-2 hover:underline">{facility.name}</p>
             <p className="mt-1 text-xs text-slate-500">
               {facilityTypeLabels[facility.org_type] ?? 'منشأة'} · المنشأة رقم {facility.id}
               {facility.parent_id
@@ -407,6 +446,7 @@ function FacilityTree({
           <div className="flex items-center gap-2">
             <StatusBadge value={facility.status} />
             <button type="button" onClick={() => onEdit(facility)} className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"><Pencil size={13} />تعديل</button>
+            <button type="button" onClick={() => onOpenOnboarding(facility.id)} className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-teal-100 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-200"><Users size={13} />إضافة مدير / موظف</button>
           </div>
         </div>
         <p className="mt-2 text-xs text-slate-500">الوحدات المفعّلة: {modules.length > 0 ? modules.map((module) => moduleLabels[module] ?? module).join('، ') : 'لم يتم إعداد وحدات'}</p>
@@ -464,7 +504,7 @@ function FacilityTree({
           </section>
         </div>
       </article>
-      {facility.children.map((child) => <div key={child.id} className="mt-2"><FacilityTree facility={child} depth={depth + 1} onEdit={onEdit} /></div>)}
+      {facility.children.map((child) => <div key={child.id} className="mt-2"><FacilityTree facility={child} depth={depth + 1} onEdit={onEdit} onOpenOnboarding={onOpenOnboarding} onSwitchOrg={onSwitchOrg} /></div>)}
     </div>
   )
 }

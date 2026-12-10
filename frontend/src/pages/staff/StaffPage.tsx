@@ -11,7 +11,11 @@ import {
   SecondaryButton,
   SuccessAlert,
   StatusBadge,
+  UserOnboardingModal,
+  PermissionMatrixSelector,
+  OrganizationFormModal,
 } from '../../components/OperationalUI'
+import { PermissionGroupsManager } from '../../components/PermissionGroupsManager'
 import { useAuth } from '../../context/AuthContext'
 import type { OrganizationInfo, UserProfile } from '../../types/auth'
 import { facilityTypeLabels, moduleLabels, permissionLabels, roleLabel, systemPermissionCodes } from '../../utils/labels'
@@ -140,8 +144,6 @@ export function StaffPage() {
   const [success, setSuccess] = useState('')
   const [saving, setSaving] = useState(false)
   const [membershipForm, setMembershipForm] = useState({ user: '', permission_group_ids: [] as string[] })
-  const [groupForm, setGroupForm] = useState({ name: '', permissions: '{\n  "patients.view": true\n}' })
-  const [editingGroup, setEditingGroup] = useState<PermissionGroup | null>(null)
   const [extraPermissions, setExtraPermissions] = useState<Record<number, string>>({})
   const [membershipGroups, setMembershipGroups] = useState<Record<number, string[]>>({})
   const [pendingDeactivation, setPendingDeactivation] = useState<Membership | null>(null)
@@ -161,6 +163,9 @@ export function StaffPage() {
     code: '',
     is_active: true,
   })
+  const [userOnboardingOpen, setUserOnboardingOpen] = useState(false)
+  const [permissionMatrixOpen, setPermissionMatrixOpen] = useState(false)
+  const [organizationFormOpen, setOrganizationFormOpen] = useState(false)
 
   const loadData = useCallback(async () => {
     setLoading(true)
@@ -314,46 +319,6 @@ export function StaffPage() {
     } finally {
       setSaving(false)
     }
-  }
-
-  async function saveGroup(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!auth.active_organization_id) {
-      setActionError('انتقل إلى منشأة قبل إدارة مجموعات الصلاحيات.')
-      return
-    }
-    setSaving(true)
-    setActionError('')
-    setSuccess('')
-    try {
-      const permissions: unknown = JSON.parse(groupForm.permissions)
-      if (!permissions || typeof permissions !== 'object' || Array.isArray(permissions)) {
-        throw new Error('يجب أن تكون الصلاحيات كائن JSON.')
-      }
-      const payload = {
-        organization: auth.active_organization_id,
-        name: groupForm.name.trim(),
-        permissions,
-      }
-      if (editingGroup) {
-        await apiClient.patch(`/api/auth/permission-groups/${editingGroup.id}/`, payload)
-      } else {
-        await apiClient.post('/api/auth/permission-groups/', payload)
-      }
-      setGroupForm({ name: '', permissions: '{\n  "patients.view": true\n}' })
-      setEditingGroup(null)
-      setSuccess(editingGroup ? 'تم تحديث مجموعة الصلاحيات.' : 'تم إنشاء مجموعة الصلاحيات.')
-      await loadData()
-    } catch (error) {
-      setActionError(error instanceof SyntaxError ? 'يجب أن تكون الصلاحيات بصيغة JSON صحيحة.' : getApiErrorMessage(error))
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  function editGroup(group: PermissionGroup) {
-    setEditingGroup(group)
-    setGroupForm({ name: group.name, permissions: JSON.stringify(group.permissions, null, 2) })
   }
 
   const currentMemberships = memberships.filter((item) => item.organization === auth.active_organization_id)
@@ -571,6 +536,9 @@ export function StaffPage() {
             <PrimaryButton onClick={startOrganizationCreate}>
               <Plus size={15} />إنشاء منشأة فرعية
             </PrimaryButton>
+            <SecondaryButton onClick={() => setOrganizationFormOpen(true)}>
+              <Plus size={15} />إدارة المنشآت
+            </SecondaryButton>
           </div>
           {organizationFormMode && (
             <form className="mt-5 space-y-5 rounded-xl border border-slate-200 p-4" onSubmit={(event) => void saveOrganization(event)}>
@@ -696,6 +664,10 @@ export function StaffPage() {
 
       {canManageMemberships && (
         <Panel title="إضافة مستخدم موجود إلى هذه المنشأة" description="حسابات المستخدمين للقراءة فقط عبر الواجهة الحالية؛ تربط العضويات الحسابات الموجودة بالمنشآت.">
+          <div className="flex flex-col sm:flex-row gap-2 mb-3">
+            <PrimaryButton onClick={() => setUserOnboardingOpen(true)}><Plus size={15} />إضافة مستخدم جديد</PrimaryButton>
+            <SecondaryButton>ربط مستخدم موجود</SecondaryButton>
+          </div>
           <form className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" onSubmit={(event) => void createMembership(event)}>
             <label className="block">
               <span className="mb-1.5 block text-sm font-semibold text-slate-700">المستخدم</span>
@@ -832,41 +804,12 @@ export function StaffPage() {
       </Panel>
 
       {canManagePermissions && (
-        <Panel title="مجموعات الصلاحيات" description="تُخزن مفاتيح الصلاحيات ككائن JSON وتُدمج مع الصلاحيات الإضافية للعضوية.">
-          <form className="grid gap-4 lg:grid-cols-3" onSubmit={(event) => void saveGroup(event)}>
-            <label className="block">
-              <span className="mb-1.5 block text-sm font-semibold text-slate-700">اسم المجموعة</span>
-              <input required value={groupForm.name} onChange={(event) => setGroupForm({ ...groupForm, name: event.target.value })} className="h-10 w-full rounded-xl border border-slate-200 px-3 text-sm" />
-            </label>
-            <label className="block lg:col-span-2">
-              <span className="mb-1.5 block text-sm font-semibold text-slate-700">الصلاحيات بصيغة JSON</span>
-              <textarea required rows={5} value={groupForm.permissions} onChange={(event) => setGroupForm({ ...groupForm, permissions: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs" />
-            </label>
-            <div className="flex flex-wrap gap-2 lg:col-span-3">
-              <PrimaryButton type="submit" disabled={saving || !auth.active_organization_id}><KeyRound size={15} />{editingGroup ? 'تحديث المجموعة' : 'إنشاء مجموعة'}</PrimaryButton>
-              {editingGroup && <SecondaryButton onClick={() => { setEditingGroup(null); setGroupForm({ name: '', permissions: '{\n  "patients.view": true\n}' }) }}>إلغاء التعديل</SecondaryButton>}
-            </div>
-          </form>
-          <div className="mt-5 space-y-2">
-            {groups.length === 0 ? <EmptyState title="لا توجد مجموعات صلاحيات" description="أنشئ مجموعة صلاحيات للمنشأة لإسناد الأدوار إلى العضويات." /> : groups.map((group) => (
-              <div key={group.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-3">
-                <div>
-                  <p className="font-semibold text-slate-800">{roleLabel(group.name)}{group.is_system ? ' · قالب جاهز' : ''}</p>
-                  <p className="mt-1 text-xs text-slate-500">
-                    {group.organization_name ?? 'مجموعة عامة'} · {Object.keys(group.permissions).filter((code) => group.permissions[code]).length} صلاحية مفعّلة
-                  </p>
-                  <p className="mt-1 max-w-3xl text-xs leading-5 text-slate-500">
-                    {Object.entries(group.permissions)
-                      .filter(([, enabled]) => enabled)
-                      .map(([code]) => permissionLabels[code] ?? code)
-                      .join('، ')}
-                  </p>
-                </div>
-                {!group.is_system && <SecondaryButton onClick={() => editGroup(group)}>تعديل</SecondaryButton>}
-              </div>
-            ))}
+        <div className="space-y-4">
+          <div className="flex gap-2">
+            <PrimaryButton onClick={() => setPermissionMatrixOpen(true)}><KeyRound size={15} />محدد الأذونات</PrimaryButton>
           </div>
-        </Panel>
+          <PermissionGroupsManager mode="facility" />
+        </div>
       )}
 
       {canViewUsers && (
@@ -894,6 +837,27 @@ export function StaffPage() {
           onConfirm={() => void changeMembershipActive(pendingDeactivation, false)}
         />
       )}
+
+      {/* User Onboarding Modal */}
+      <UserOnboardingModal
+        isOpen={userOnboardingOpen}
+        onClose={() => setUserOnboardingOpen(false)}
+        activeOrganization={auth.activeOrganization ?? undefined}
+      />
+
+      {/* Permission Matrix Selector */}
+      <PermissionMatrixSelector
+        isOpen={permissionMatrixOpen}
+        onClose={() => setPermissionMatrixOpen(false)}
+      />
+
+      {/* Organization Form Modal */}
+      <OrganizationFormModal
+        isOpen={organizationFormOpen}
+        onClose={() => setOrganizationFormOpen(false)}
+        activeOrganization={auth.activeOrganization ?? undefined}
+        organizations={auth.organizations}
+      />
     </div>
   )
 }

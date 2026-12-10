@@ -17,6 +17,7 @@ export interface UserProfile {
   email: string
   full_name: string
   is_ministry_staff: boolean
+  is_superuser: boolean
   is_active: boolean
   organization: number | null
   organization_name?: string | null

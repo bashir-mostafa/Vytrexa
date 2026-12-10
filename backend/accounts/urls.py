@@ -6,6 +6,11 @@ from accounts.views import (
     me_view,
     change_password_view,
     switch_org_view,
+    user_onboard_view,
+    user_reset_password_view,
+    user_lookup_view,
+    permission_catalog_view,
+    user_status_view,
     UserViewSet,
     ProfessionalLicenseViewSet,
     PermissionGroupViewSet,
@@ -29,6 +34,15 @@ urlpatterns = [
     path('me/', me_view, name='me'),
     path('change-password/', change_password_view, name='change_password'),
     path('switch-org/', switch_org_view, name='switch_org'),
+    
+    # User management endpoints
+    path('users/onboard/', user_onboard_view, name='user_onboard'),
+    path('users/lookup/', user_lookup_view, name='user_lookup'),
+    path('users/<int:user_id>/reset-password/', user_reset_password_view, name='user_reset_password'),
+    path('users/<int:user_id>/status/', user_status_view, name='user_status'),
+    
+    # Permission catalog
+    path('permission-catalog/', permission_catalog_view, name='permission_catalog'),
     
     # API endpoints
     path('', include(router.urls)),
