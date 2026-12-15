@@ -18,6 +18,7 @@ interface PermissionGroupOption {
 
 interface PermissionMatrixForm {
   user: string
+  membership_id: string
   user_name: string
   email: string
   selected_permission_group_ids: number[]
@@ -31,10 +32,9 @@ export function PermissionMatrixSelector({
   isOpen: boolean
   onClose: () => void
 }) {
-  if (!isOpen) return null
-
   const [form, setForm] = useState<PermissionMatrixForm>({
     user: '',
+    membership_id: '',
     user_name: '',
     email: '',
     selected_permission_group_ids: [],
@@ -57,10 +57,8 @@ export function PermissionMatrixSelector({
   const loadPermissionGroups = useCallback(async () => {
     setLoadingGroups(true)
     try {
-      const response = await apiClient.get<PermissionGroupOption[]>(
-        `/api/auth/permission-catalog/?filter=${filter}`
-      )
-      setPermissionGroups(response.data)
+      const response = await apiClient.get<{ id: number; name: string; is_system: boolean; permissions: Record<string, boolean> }[]>('/api/auth/permission-groups/')
+      setPermissionGroups(response.data.map((group) => ({ value: group.id, label: group.name, is_system: group.is_system, permissions: Object.keys(group.permissions ?? {}) })))
     } catch (error) {
       setError(getApiErrorMessage(error))
     } finally {
@@ -71,21 +69,23 @@ export function PermissionMatrixSelector({
   // Handle user selection change
   const handleUserChange = useCallback(async (userId: string) => {
     try {
-      const response = await apiClient.get<UserWithPermissions[]>(
-        `/api/auth/users/lookup/?query=${userId}`
-      )
+      const response = await apiClient.get<UserWithPermissions[]>(`/api/auth/users/lookup/?query=${userId}`)
       if (response.data.length > 0) {
         const user = response.data[0]
+        const memberships = await apiClient.get<{ id: number; permission_groups: { permission_group: number }[]; extra_permissions: Record<string, boolean> }[]>(`/api/auth/memberships/?user_id=${user.id}`)
+        const membership = memberships.data[0]
         setForm({
           user: user.id.toString(),
+          membership_id: membership?.id.toString() ?? '',
           user_name: user.full_name,
           email: user.email,
-          selected_permission_group_ids: user.permission_group_ids ?? [],
-          selected_extra_permissions: user.extra_permissions ?? {},
+          selected_permission_group_ids: membership?.permission_groups.map((group) => group.permission_group) ?? [],
+          selected_extra_permissions: membership?.extra_permissions ?? {},
         })
       } else {
         setForm({
           user: '',
+          membership_id: '',
           user_name: '',
           email: '',
           selected_permission_group_ids: [],
@@ -105,11 +105,10 @@ export function PermissionMatrixSelector({
     setLoading(true)
 
     try {
-      await apiClient.patch(`/api/auth/users/${form.user}/status/`, {
-        full_name: form.user_name,
-        email: form.email,
-        selected_permission_group_ids: form.selected_permission_group_ids,
-        selected_extra_permissions: form.selected_extra_permissions,
+      if (!form.membership_id) throw new Error('No active membership was found for this user.')
+      await apiClient.patch(`/api/auth/memberships/${form.membership_id}/`, {
+        permission_group_ids: form.selected_permission_group_ids,
+        extra_permissions: form.selected_extra_permissions,
       })
 
       setSuccess('تم تحديث صلاحيات المستخدم بنجاح.')
@@ -121,6 +120,7 @@ export function PermissionMatrixSelector({
     }
   }, [form, onClose])
 
+  if (!isOpen) return null
   return (
     <Modal title="محدد أذونات المستخدم" onClose={onClose} maxWidth="max-w-3xl">
       {loading && <LoadingState label="جاري تحديث الأذونات…" />}

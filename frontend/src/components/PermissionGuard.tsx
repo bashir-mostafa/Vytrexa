@@ -20,11 +20,14 @@ export function AccessDenied() {
 
 export function PermissionGuard({
   requiredPermissions,
+  denyMinistry = false,
   children,
 }: {
   requiredPermissions: string[]
+  denyMinistry?: boolean
   children: ReactNode
 }) {
-  const { hasPermission } = useAuth()
+  const { hasPermission, is_ministry_staff, is_superuser } = useAuth()
+  if (denyMinistry && is_ministry_staff && !is_superuser) return <AccessDenied />
   return hasPermission(requiredPermissions) ? children : <AccessDenied />
 }

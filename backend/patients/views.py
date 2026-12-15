@@ -12,7 +12,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from accounts.models import AuditLog
-from accounts.permissions import HasOrgPermission, IsModuleEnabled
+from accounts.permissions import DenyMinistryIndividualAccess, HasOrgPermission, IsModuleEnabled
 from core.context import get_current_tenant_id
 from patients.models import (
     AccessRequest,
@@ -65,7 +65,7 @@ class PatientAuditMixin:
 
 
 class PermissionByActionMixin:
-    permission_classes = [IsAuthenticated, IsModuleEnabled, HasOrgPermission]
+    permission_classes = [IsAuthenticated, DenyMinistryIndividualAccess, IsModuleEnabled, HasOrgPermission]
     action_permissions = {}
     required_module = 'patients'
 

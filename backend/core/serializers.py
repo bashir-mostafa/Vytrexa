@@ -11,6 +11,17 @@ ENABLED_MODULES = {
     'operations',
     'ministry',
     'ai_assistant',
+    'professional_licenses',
+}
+
+MODULES_BY_ORG_TYPE = {
+    'hq': {'ministry', 'professional_licenses'},
+    'directorate': {'ministry', 'professional_licenses'},
+    'district': {'ministry', 'professional_licenses'},
+    'hospital': {'patients', 'clinical', 'diagnostics', 'pharmacy', 'operations', 'professional_licenses'},
+    'clinic': {'patients', 'clinical', 'diagnostics', 'operations', 'professional_licenses'},
+    'lab': {'patients', 'diagnostics', 'professional_licenses'},
+    'pharmacy': {'patients', 'pharmacy', 'professional_licenses'},
 }
 
 
@@ -40,6 +51,14 @@ class OrganizationWriteSerializer(serializers.ModelSerializer):
         return value
 
     def validate(self, attrs):
+        org_type = attrs.get('org_type', getattr(self.instance, 'org_type', None))
+        modules = attrs.get('enabled_modules', getattr(self.instance, 'enabled_modules', {}) or {})
+        allowed_modules = MODULES_BY_ORG_TYPE.get(org_type, set())
+        invalid_modules = sorted(module for module, enabled in modules.items() if enabled and module not in allowed_modules)
+        if invalid_modules:
+            raise serializers.ValidationError({
+                'enabled_modules': f'Modules are not compatible with {org_type}: {", ".join(invalid_modules)}.'
+            })
         parent = attrs.get('parent', getattr(self.instance, 'parent', None))
         if self.instance and parent:
             if parent.pk == self.instance.pk:

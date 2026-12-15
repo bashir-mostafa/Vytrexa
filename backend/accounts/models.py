@@ -58,6 +58,7 @@ class User(AbstractBaseUser):
     username = models.CharField(max_length=100, unique=True)
     email = models.EmailField(max_length=255, unique=True)
     full_name = models.CharField(max_length=255)
+    national_id = models.CharField(max_length=50, null=True, blank=True)
     is_ministry_staff = models.BooleanField(default=False)
     is_superuser = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)
@@ -86,6 +87,7 @@ class User(AbstractBaseUser):
     )
     
     objects = UserManager()
+    all_objects = models.Manager()
     
     USERNAME_FIELD = 'email'
     REQUIRED_FIELDS = ['username', 'full_name']
@@ -93,6 +95,13 @@ class User(AbstractBaseUser):
     class Meta:
         db_table = 'app_user'
         ordering = ['id']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['national_id'],
+                condition=models.Q(national_id__isnull=False) & ~models.Q(national_id=''),
+                name='uniq_app_user_national_id_when_present',
+            ),
+        ]
     
     def __str__(self):
         return f"{self.email} ({self.username})"
@@ -155,6 +164,22 @@ class ProfessionalLicense(models.Model):
         on_delete=models.CASCADE,
         related_name='professional_licenses',
         db_column='user_id',
+    )
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        db_column='organization_id',
+        related_name='professional_licenses',
+    )
+    department = models.ForeignKey(
+        Department,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        db_column='department_id',
+        related_name='professional_licenses',
     )
     license_number = models.CharField(max_length=100, unique=True)
     specialty = models.CharField(max_length=255)
@@ -225,6 +250,20 @@ class Membership(models.Model):
         db_column='organization_id',
         related_name='memberships',
     )
+    department = models.ForeignKey(
+        Department,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        db_column='department_id',
+        related_name='member_users',
+    )
+    departments = models.ManyToManyField(
+        Department,
+        blank=True,
+        db_table='membership_department',
+        related_name='member_memberships',
+    )
     extra_permissions = models.JSONField(default=dict)
     is_active = models.BooleanField(default=True)
     is_primary = models.BooleanField(default=False)
@@ -243,8 +282,17 @@ class Membership(models.Model):
         """
         Get effective permissions = union of permission_group permissions + extra_permissions.
         """
-        effective = self.extra_permissions.copy()
-        for mg in self.membership_groups.select_related('permission_group').all():
+        if (
+            not self.is_active
+            or self.deleted_at is not None
+            or not self.user.is_active
+            or self.user.deleted_at is not None
+        ):
+            return {}
+        effective = (self.extra_permissions or {}).copy()
+        for mg in self.membership_groups.select_related('permission_group').filter(
+            permission_group__deleted_at__isnull=True,
+        ):
             pg_perms = mg.permission_group.permissions or {}
             effective.update(pg_perms)
         return effective

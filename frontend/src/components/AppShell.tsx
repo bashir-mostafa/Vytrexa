@@ -26,6 +26,8 @@ export function AppShell() {
     ? 'موظف وزارة'
     : auth.roles[0] ? translateRoleLabel(auth.roles[0]) : (permissionsCount > 0 ? 'عضو منشأة' : 'وصول محدود')
 
+  const portalContext = auth.is_ministry_staff && !auth.active_organization_id ? 'السياق الوطني للوزارة' : auth.activeOrganization ? `السياق: ${auth.activeOrganization.name}` : 'السياق التشغيلي'
+
   useEffect(() => {
     setMobileMenuOpen(false)
   }, [location.pathname])
@@ -163,6 +165,7 @@ export function AppShell() {
             <div className="min-w-0 flex-1 sm:flex-none">
               <OrganizationSwitcher />
             </div>
+            <span className="hidden rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-600 lg:inline-flex">{portalContext}</span>
           </div>
 
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">

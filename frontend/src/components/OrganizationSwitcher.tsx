@@ -1,10 +1,12 @@
 import { Building2, ChevronDown, Crown } from 'lucide-react'
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { getApiErrorMessage } from '../api/client'
 import { useAuth } from '../context/AuthContext'
 import { facilityTypeLabels } from '../utils/labels'
 
 export function OrganizationSwitcher() {
+  const navigate = useNavigate()
   const {
     activeOrganization,
     active_organization_id,
@@ -24,6 +26,7 @@ export function OrganizationSwitcher() {
     setIsSwitching(true)
     try {
       await switchOrganization(organizationId)
+      navigate('/dashboard')
     } catch (switchError) {
       setError(getApiErrorMessage(switchError))
     } finally {
@@ -31,8 +34,15 @@ export function OrganizationSwitcher() {
     }
   }
 
+  async function returnToMinistry() {
+    setError(''); setIsSwitching(true)
+    try { await switchOrganization(null); navigate('/ministry-dashboard') }
+    catch (switchError) { setError(getApiErrorMessage(switchError)) }
+    finally { setIsSwitching(false) }
+  }
+
   // Superusers and ministry staff can see ALL active organizations
-  const isSuperOrMinistry = is_ministry_staff || user?.is_superuser
+  const isSuperOrMinistry = is_ministry_staff || user?.is_ministry_staff === true || user?.is_superuser === true
   const activeMemberships = user?.memberships.filter(
     (membership) => membership.is_active,
   ) ?? []
@@ -40,13 +50,16 @@ export function OrganizationSwitcher() {
   // For superusers/ministry: show all active organizations
   // For regular users: only show organizations they have active membership in
   const switchableOrganizations = isSuperOrMinistry
-    ? organizations.filter((org) => org.is_active)
+    ? organizations.filter((org) => org.organization_is_active !== false)
     : organizations.filter((organization) =>
-        activeMemberships.some((membership) => membership.organization === organization.id),
+        activeMemberships.some((membership) => Number(membership.organization) === Number(organization.id)),
       )
   
   const ministryWithoutFacilityMembership = isSuperOrMinistry && activeMemberships.length === 0 && active_organization_id === null
-  const canSwitch = switchableOrganizations.length > 1
+  // Ministry users may need to enter the first organization from the
+  // national context (active_organization_id === null), so one option is
+  // still actionable.
+  const canSwitch = switchableOrganizations.length > 0
 
   if (ministryWithoutFacilityMembership && organizations.length === 0) {
     return (
@@ -90,6 +103,9 @@ export function OrganizationSwitcher() {
           <span className="absolute -end-6 h-4 w-4 animate-spin rounded-full border-2 border-teal-700 border-t-transparent" />
         )}
       </div>
+      {isSuperOrMinistry && active_organization_id && (
+        <button type="button" disabled={isSwitching} onClick={() => void returnToMinistry()} className="mt-1 text-xs font-semibold text-teal-700 hover:underline disabled:opacity-50">العودة إلى الوزارة</button>
+      )}
       {error && (
         <p id="organization-switch-error" className="absolute start-0 top-full z-30 mt-1 w-72 max-w-[calc(100vw-2rem)] rounded-lg border border-rose-200 bg-white p-2 text-xs text-rose-700 shadow-lg">
           {error}

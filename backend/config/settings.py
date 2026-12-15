@@ -90,7 +90,7 @@ DATABASES = {
             'NAME': 'vytrexa',
         },
         'USER': 'vytrexa_app',
-        'PASSWORD': 'vytrexa_password',
+        'PASSWORD': 'vytrexa_app_password',
         'HOST': 'localhost',
         'PORT': '5432',
     }

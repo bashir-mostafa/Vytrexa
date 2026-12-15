@@ -5,9 +5,11 @@ import type { OrganizationInfo } from '../types/auth'
 import { facilityTypeLabels, moduleLabels } from '../utils/labels'
 import { useAuth } from '../context/AuthContext'
 
-type FacilityType = 'hq' | 'hospital' | 'clinic' | 'lab' | 'pharmacy'
+type FacilityType = 'hq' | 'directorate' | 'district' | 'hospital' | 'clinic' | 'lab' | 'pharmacy'
 
 const facilityTypes: { value: FacilityType; label: string }[] = [
+  { value: 'directorate', label: 'مديرية صحة' },
+  { value: 'district', label: 'منطقة صحية' },
   { value: 'hq', label: 'إدارة عامة' },
   { value: 'hospital', label: 'مستشفى' },
   { value: 'clinic', label: 'عيادة' },
@@ -24,6 +26,10 @@ const facilityModules = [
   'ministry',
   'ai_assistant',
 ]
+const allowedModulesByType: Record<FacilityType, string[]> = {
+  hq: ['ministry', 'professional_licenses'], directorate: ['ministry', 'professional_licenses'], district: ['ministry', 'professional_licenses'],
+  hospital: ['patients', 'clinical', 'diagnostics', 'pharmacy', 'operations', 'professional_licenses'], clinic: ['patients', 'clinical', 'diagnostics', 'operations', 'professional_licenses'], lab: ['patients', 'diagnostics', 'professional_licenses'], pharmacy: ['patients', 'pharmacy', 'professional_licenses'],
+}
 
 interface OrganizationFormData {
   name: string
@@ -45,7 +51,6 @@ export function OrganizationFormModal({
   organizations: OrganizationInfo[]
 }) {
   const auth = useAuth()
-  if (!isOpen) return null
   const [form, setForm] = useState<OrganizationFormData>({
     name: '',
     org_type: 'clinic',
@@ -96,6 +101,7 @@ export function OrganizationFormModal({
     }
   }, [form, formMode, activeOrganization, onClose])
 
+  if (!isOpen) return null
   return (
     <Modal title="إدارة المنشآت" onClose={onClose} maxWidth="max-w-3xl">
       {loading && <LoadingState label="جاري الحفظ…" />}
@@ -175,7 +181,7 @@ export function OrganizationFormModal({
             حدد الوحدات التي ستتاح للمستخدمين في هذه المنشأة.
           </p>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {facilityModules.map((module) => (
+            {facilityModules.filter((module) => allowedModulesByType[form.org_type].includes(module)).map((module) => (
               <label key={module} className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700">
                 <input
                   type="checkbox"

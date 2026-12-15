@@ -15,7 +15,7 @@ class IsModuleEnabled(BasePermission):
             return True
         
         # Ministry staff bypass organization module checks
-        if get_is_ministry_staff() or (request.user and request.user.is_authenticated and request.user.is_ministry_staff):
+        if get_is_ministry_staff() or (request.user and request.user.is_authenticated and (request.user.is_ministry_staff or request.user.is_superuser)):
             return True
             
         tenant_id = get_current_tenant_id()
@@ -76,3 +76,22 @@ class HasOrgPermission(BasePermission):
             return bool(effective_perms.get(required_permission, False))
         except Exception:
             return False
+
+
+class DenyMinistryIndividualAccess(BasePermission):
+    """Keep regulatory users on aggregate ministry APIs only.
+
+    Superusers retain their explicit system-administration bypass; ordinary
+    ministry accounts are denied even when their JWT contains an org_id.
+    """
+
+    message = 'Ministry accounts may access aggregate regulatory data only; individual records are prohibited.'
+
+    def has_permission(self, request, view):
+        user = request.user
+        return not bool(
+            user
+            and user.is_authenticated
+            and user.is_ministry_staff
+            and not user.is_superuser
+        )

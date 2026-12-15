@@ -1,5 +1,7 @@
 export const facilityTypeLabels: Record<string, string> = {
   hq: 'المقر الرئيسي',
+  directorate: 'مديرية صحة',
+  district: 'منطقة صحية',
   hospital: 'مستشفى',
   clinic: 'عيادة',
   lab: 'مختبر',

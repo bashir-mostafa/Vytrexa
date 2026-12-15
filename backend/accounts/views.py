@@ -2,6 +2,7 @@ from rest_framework import viewsets, status, generics
 from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.pagination import PageNumberPagination
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 from django.db import transaction
@@ -16,7 +17,7 @@ from accounts.serializers import (
     add_auth_context_claims, ProfessionalLicenseSerializer,
     PermissionGroupSerializer, MembershipSerializer, MembershipCreateSerializer,
     SessionSerializer, AuditLogSerializer, SwitchOrgSerializer,
-    UserOnboardSerializer, UserLookupSerializer, PermissionCatalogSerializer,
+    UserOnboardSerializer, UserLookupSerializer, UserStatusSerializer, PermissionCatalogSerializer,
     AdminPasswordResetSerializer
 )
 from accounts.permissions import IsModuleEnabled, HasOrgPermission
@@ -112,6 +113,15 @@ def switch_org_view(request):
     
     new_org_id = serializer.validated_data['organization_id']
     user = request.user
+    is_ministry_or_super = user.is_superuser or getattr(user, 'is_ministry_staff', False)
+    if new_org_id is None:
+        if not is_ministry_or_super:
+            return Response({'error': 'A ministry or superuser account is required for national context.'}, status=status.HTTP_403_FORBIDDEN)
+        set_current_tenant_id(None)
+        refresh = RefreshToken.for_user(user)
+        add_auth_context_claims(refresh, user, None, organization_id=None)
+        access = refresh.access_token
+        return Response({'access': str(access), 'refresh': str(refresh), 'active_organization': None})
     set_current_tenant_id(new_org_id)
 
     organization = Organization.objects.filter(
@@ -126,8 +136,6 @@ def switch_org_view(request):
         )
     
     # Superusers and ministry staff can switch to any active organization
-    is_ministry_or_super = user.is_superuser or getattr(user, 'is_ministry_staff', False)
-    
     # Get the membership for this org
     membership = user.memberships.filter(
         organization_id=new_org_id,
@@ -190,6 +198,12 @@ def switch_org_view(request):
     })
 
 
+class AccountsPagination(PageNumberPagination):
+    page_size = 25
+    page_size_query_param = 'page_size'
+    max_page_size = 100
+
+
 class UserViewSet(viewsets.ReadOnlyModelViewSet):
     """ViewSet for User model (read-only for listing)."""
     
@@ -197,15 +211,49 @@ class UserViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = UserSerializer
     permission_classes = [IsAuthenticated, HasOrgPermission]
     required_permission = 'users.view'
+    pagination_class = AccountsPagination
     
     def get_queryset(self):
         tenant_id = get_current_tenant_id()
         if get_is_ministry_staff() or self.request.user.is_ministry_staff or self.request.user.is_superuser:
-            return User.all_objects.all()
-        
-        if tenant_id:
-            return User.objects.filter(organization_id=tenant_id)
-        return User.objects.none()
+            queryset = User.all_objects.all()
+        elif tenant_id:
+            queryset = User.objects.filter(Q(organization_id=tenant_id) | Q(memberships__organization_id=tenant_id))
+        else:
+            return User.objects.none()
+
+        search = self.request.query_params.get('search', '').strip()
+        if search:
+            queryset = queryset.filter(
+                Q(full_name__icontains=search) | Q(email__icontains=search)
+                | Q(username__icontains=search) | Q(national_id__icontains=search)
+            )
+        account_status = self.request.query_params.get('status')
+        if account_status == 'active': queryset = queryset.filter(is_active=True, deleted_at__isnull=True)
+        elif account_status == 'inactive': queryset = queryset.filter(is_active=False, deleted_at__isnull=True)
+        elif account_status == 'deleted': queryset = queryset.filter(deleted_at__isnull=False)
+        else: queryset = queryset.filter(deleted_at__isnull=True)
+
+        role = self.request.query_params.get('role')
+        if role == 'superadmin': queryset = queryset.filter(is_superuser=True)
+        elif role == 'ministry': queryset = queryset.filter(is_ministry_staff=True, is_superuser=False)
+        elif role == 'facility': queryset = queryset.filter(memberships__deleted_at__isnull=True)
+        elif role == 'none': queryset = queryset.filter(memberships__isnull=True, is_ministry_staff=False)
+        organization_id = self.request.query_params.get('organization_id')
+        department_id = self.request.query_params.get('department_id')
+        if organization_id: queryset = queryset.filter(memberships__organization_id=organization_id)
+        if department_id:
+            queryset = queryset.filter(Q(memberships__department_id=department_id) | Q(memberships__departments__id=department_id))
+        ordering = self.request.query_params.get('ordering', 'full_name')
+        allowed_ordering = {'full_name', 'email', 'username', 'created_at', 'is_active'}
+        ordering_field = ordering.lstrip('-')
+        if ordering_field not in allowed_ordering:
+            ordering = 'full_name'
+        queryset = queryset.order_by(ordering, 'id')
+        return queryset.select_related('organization', 'default_department').prefetch_related(
+            'memberships__organization', 'memberships__departments',
+            'memberships__membership_groups__permission_group',
+        ).distinct()
 
 
 class ProfessionalLicenseViewSet(viewsets.ModelViewSet):
@@ -225,6 +273,26 @@ class ProfessionalLicenseViewSet(viewsets.ModelViewSet):
         if tenant_id:
             return ProfessionalLicense.objects.filter(user__organization_id=tenant_id)
         return ProfessionalLicense.objects.none()
+
+    def _audit(self, action, license_record):
+        AuditLog.objects.create(
+            user=self.request.user,
+            organization_id=license_record.organization_id or get_current_tenant_id(),
+            action=action,
+            resource='professional_license',
+            resource_id=str(license_record.pk),
+            metadata={'status': license_record.status, 'department_id': license_record.department_id},
+        )
+
+    @transaction.atomic
+    def perform_create(self, serializer):
+        record = serializer.save()
+        self._audit('CREATE', record)
+
+    @transaction.atomic
+    def perform_update(self, serializer):
+        record = serializer.save()
+        self._audit('UPDATE', record)
 
 
 class PermissionGroupViewSet(viewsets.ModelViewSet):
@@ -294,6 +362,7 @@ class MembershipViewSet(viewsets.ModelViewSet):
     serializer_class = MembershipSerializer
     permission_classes = [IsAuthenticated, HasOrgPermission]
     required_permission = 'memberships.manage'
+    pagination_class = AccountsPagination
     
     def get_serializer_class(self):
         if self.action == 'create':
@@ -303,7 +372,12 @@ class MembershipViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         tenant_id = get_current_tenant_id()
         if get_is_ministry_staff() or self.request.user.is_ministry_staff or self.request.user.is_superuser:
-            return self._active_queryset()
+            queryset = self._active_queryset()
+            user_id = self.request.query_params.get('user_id')
+            organization_id = self.request.query_params.get('organization_id')
+            if user_id: queryset = queryset.filter(user_id=user_id)
+            if organization_id: queryset = queryset.filter(organization_id=organization_id)
+            return queryset
         
         if tenant_id:
             return self._active_queryset().filter(organization_id=tenant_id)
@@ -317,6 +391,7 @@ class MembershipViewSet(viewsets.ModelViewSet):
             'user',
             'organization',
         ).prefetch_related(
+            'departments',
             Prefetch(
                 'membership_groups',
                 queryset=MembershipGroup.objects.select_related(
@@ -332,21 +407,32 @@ class MembershipViewSet(viewsets.ModelViewSet):
             action=action,
             resource='membership',
             resource_id=str(membership.pk),
-            metadata={'is_active': membership.is_active},
+            metadata={
+                'is_active': membership.is_active,
+                'department_ids': list(membership.departments.values_list('id', flat=True)),
+                'permission_group_ids': list(membership.membership_groups.values_list('permission_group_id', flat=True)),
+                'extra_permissions': membership.extra_permissions,
+            },
         )
 
     @transaction.atomic
     def perform_create(self, serializer):
         tenant_id = get_current_tenant_id()
-        if tenant_id is None:
+        is_global_admin = get_is_ministry_staff() or self.request.user.is_ministry_staff or self.request.user.is_superuser
+        requested_org = serializer.validated_data['organization'].pk
+        if tenant_id is None and not is_global_admin:
             raise PermissionDenied('An active organization is required.')
-        if serializer.validated_data['organization'].pk != tenant_id:
+        if not is_global_admin and requested_org != tenant_id:
             raise PermissionDenied('Memberships can only be created for the active organization.')
-        membership = serializer.save(organization_id=tenant_id)
+        membership = serializer.save(organization_id=requested_org if is_global_admin else tenant_id)
         self.audit_membership('CREATE', membership)
 
     @transaction.atomic
     def perform_update(self, serializer):
+        requested_org = serializer.validated_data.get('organization', serializer.instance.organization)
+        is_global_admin = get_is_ministry_staff() or self.request.user.is_ministry_staff or self.request.user.is_superuser
+        if not is_global_admin and requested_org.pk != get_current_tenant_id():
+            raise PermissionDenied('Memberships can only be moved within the active organization.')
         membership = serializer.save()
         self.audit_membership('UPDATE', membership)
 
@@ -519,9 +605,9 @@ def user_lookup_view(request):
             status=status.HTTP_400_BAD_REQUEST
         )
     
-    # Exact match on email or national_id
+    # Exact identity match prevents broad account enumeration.
     users = User.all_objects.filter(
-        Q(email__iexact=query) | Q(national_id=query)
+        Q(email__iexact=query) | Q(username__iexact=query) | Q(national_id=query)
     )
     
     if not is_ministry:
@@ -542,22 +628,21 @@ def permission_catalog_view(request):
     Returns the full permission catalog with labels and preset groups.
     Available to all authenticated users for UI building.
     """
-    from accounts.permission_presets import SYSTEM_PERMISSION_CODES, PRESET_GROUPS
+    from accounts.permission_presets import SYSTEM_PERMISSION_CODES, PERMISSION_GROUP_PRESETS
     
     catalog = []
-    for perm in SYSTEM_PERMISSION_CODES:
-        code = perm['code']
+    for code in SYSTEM_PERMISSION_CODES:
         # Find which preset groups contain this permission
         preset_groups = []
-        for preset_name, preset_data in PRESET_GROUPS.items():
-            if code in preset_data.get('permissions', []):
+        for preset_name, (_, preset_permissions) in PERMISSION_GROUP_PRESETS.items():
+            if code in preset_permissions:
                 preset_groups.append(preset_name)
         
         catalog.append({
             'code': code,
-            'label_ar': perm.get('label_ar', code),
-            'label_en': perm.get('label_en', code),
-            'module': perm.get('module', ''),
+            'label_ar': code,
+            'label_en': code,
+            'module': code.split('.', 1)[0],
             'is_preset': True,
             'preset_groups': preset_groups,
         })
@@ -606,11 +691,12 @@ def user_status_view(request, user_id):
     serializer.is_valid(raise_exception=True)
     user = serializer.save()
     
+    soft_deleted = user.deleted_at is not None and 'deleted_at' in request.data
     # Audit log
     AuditLog.objects.create(
         user=request.user,
         organization_id=tenant_id or user.organization_id,
-        action='UPDATE',
+        action='DELETE' if soft_deleted else 'UPDATE',
         resource='user',
         resource_id=str(user.pk),
         metadata={'fields_updated': list(request.data.keys())},

@@ -37,6 +37,7 @@ urlpatterns = [
     
     # User management endpoints
     path('users/onboard/', user_onboard_view, name='user_onboard'),
+    path('user-onboard/', user_onboard_view, name='user_onboard_legacy'),
     path('users/lookup/', user_lookup_view, name='user_lookup'),
     path('users/<int:user_id>/reset-password/', user_reset_password_view, name='user_reset_password'),
     path('users/<int:user_id>/status/', user_status_view, name='user_status'),

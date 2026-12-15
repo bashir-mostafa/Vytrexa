@@ -3,12 +3,28 @@ from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from rest_framework.pagination import PageNumberPagination
 
 from accounts.models import AuditLog, Membership
 from accounts.permissions import HasOrgPermission
 from core.context import get_current_tenant_id, get_is_ministry_staff
 from core.models import Department, Organization
 from core.serializers import DepartmentWriteSerializer, OrganizationWriteSerializer
+
+
+class CorePagination(PageNumberPagination):
+    page_size = 25
+    page_size_query_param = 'page_size'
+    max_page_size = 100
+
+
+def _paginate_if_requested(request, rows, serializer):
+    """Keep legacy array responses unless the caller explicitly requests a page."""
+    if 'page' not in request.query_params and 'page_size' not in request.query_params:
+        return Response([serializer(row) for row in rows])
+    paginator = CorePagination()
+    page = paginator.paginate_queryset(rows, request)
+    return paginator.get_paginated_response([serializer(row) for row in page])
 
 
 def _audit(request, action, resource, instance, organization_id):
@@ -56,10 +72,17 @@ class OrganizationListView(WritePermissionMixin, APIView):
                 is_active=True,
                 deleted_at__isnull=True,
             ).select_related('parent').order_by('name')
-            return Response([
-                self.serialize_organization(organization, None)
-                for organization in organizations
-            ])
+            search = request.query_params.get('search', '').strip()
+            if search:
+                organizations = organizations.filter(name__icontains=search)
+            org_type = request.query_params.get('org_type')
+            if org_type:
+                organizations = organizations.filter(org_type=org_type)
+            ordering = request.query_params.get('ordering', 'name')
+            if ordering.lstrip('-') not in {'name', 'org_type', 'created_at'}:
+                ordering = 'name'
+            organizations = organizations.order_by(ordering, 'id')
+            return _paginate_if_requested(request, organizations, lambda row: self.serialize_organization(row, None))
 
         memberships = Membership.objects.filter(
             user=request.user,
@@ -72,10 +95,10 @@ class OrganizationListView(WritePermissionMixin, APIView):
             'organization__parent',
         ).order_by('-is_primary', 'organization__name')
 
-        return Response([
-            self.serialize_organization(membership.organization, membership)
-            for membership in memberships
-        ])
+        search = request.query_params.get('search', '').strip()
+        if search:
+            memberships = memberships.filter(organization__name__icontains=search)
+        return _paginate_if_requested(request, memberships, lambda row: self.serialize_organization(row.organization, row))
 
     @staticmethod
     def _is_ministry_user(request):
@@ -164,17 +187,21 @@ class DepartmentListView(WritePermissionMixin, APIView):
         else:
             departments = departments.filter(is_active=True)
         departments = departments.select_related('organization').order_by('name')
-        return Response([
-            {
-                'id': department.pk,
-                'name': department.name,
-                'code': department.code,
-                'organization_id': department.organization_id,
-                'organization_name': department.organization.name,
-                'is_active': department.is_active,
-            }
-            for department in departments
-        ])
+        search = request.query_params.get('search', '').strip()
+        if search:
+            departments = departments.filter(name__icontains=search)
+        ordering = request.query_params.get('ordering', 'name')
+        if ordering.lstrip('-') not in {'name', 'code', 'created_at'}:
+            ordering = 'name'
+        departments = departments.order_by(ordering, 'id')
+        return _paginate_if_requested(request, departments, lambda department: {
+            'id': department.pk,
+            'name': department.name,
+            'code': department.code,
+            'organization_id': department.organization_id,
+            'organization_name': department.organization.name,
+            'is_active': department.is_active,
+        })
 
     def post(self, request):
         serializer = DepartmentWriteSerializer(data=request.data)

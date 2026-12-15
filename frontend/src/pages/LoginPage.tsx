@@ -27,6 +27,14 @@ const demoAccounts: DemoAccount[] = [
     scenario: 'شجرة المنشآت والتراخيص والإحصاءات المجمّعة.',
   },
   {
+    name: 'أبو Admin',
+    role: 'سوبر أدمن',
+    facility: 'نظام الإدارة المركزية',
+    email: 'superadmin.demo@vytrexa.example',
+    password: 'DemoSuperAdmin!2026',
+    scenario: 'صلاحيات كاملة على جميع المنشآت والأقسام والوحدات والمستخدمين.',
+  },
+  {
     name: 'سامي مدير المنشأة',
     role: 'مسؤول المنشأة',
     facility: 'مستشفى فيتريكسا التجريبي',

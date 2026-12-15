@@ -119,6 +119,27 @@ def test_ministry_facility_tree_and_non_ministry_restriction(ministry_world):
     assert 'patient' not in ehr_denied.data
 
 
+def test_ministry_account_is_denied_all_individual_record_apis(ministry_world):
+    organization, _, ministry_user, _, _ = ministry_world
+    client = api_for(ministry_user)
+    endpoints = [
+        '/api/patients/master-patients/',
+        '/api/patients/master-patients/999999/',
+        '/api/clinical/encounters/',
+        '/api/clinical/diagnoses/',
+        '/api/clinical/prescriptions/',
+        '/api/clinical/orders/',
+        '/api/diagnostics/results/',
+        '/api/pharmacy/dispenses/',
+        '/api/operations/appointments/',
+        '/api/operations/bed-admissions/',
+    ]
+    for endpoint in endpoints:
+        response = client.get(endpoint, **tenant_headers(organization))
+        assert response.status_code == 403, (endpoint, response.status_code)
+        assert 'individual' in str(response.data).lower()
+
+
 def test_ministry_license_verify_and_suspend(ministry_world):
     parent, _, ministry_user, local_user, suffix = ministry_world
     license_record = ProfessionalLicense.objects.create(
@@ -144,6 +165,18 @@ def test_ministry_license_verify_and_suspend(ministry_world):
         resource_id=str(license_record.pk),
         action='UPDATE',
     ).count() == 2
+
+    expired = ProfessionalLicense.objects.create(
+        user=local_user,
+        organization=parent,
+        license_number=f'EXPIRED-{suffix}',
+        specialty='Surgery',
+        status='active',
+        expires_at=date(2020, 1, 1),
+        issuing_authority='National Board',
+    )
+    expired_response = client.post(f'/api/ministry/licenses/{expired.pk}/verify/')
+    assert expired_response.status_code == 400
 
 
 def test_ministry_statistics_suppress_small_cells_and_show_counts(ministry_world):
@@ -219,8 +252,16 @@ def test_ministry_statistics_suppress_small_cells_and_show_counts(ministry_world
         'value': '<5',
         'suppressed': True,
     }
-    assert data['lab_orders'] == {'value': 5, 'suppressed': False}
+    # The suite intentionally reuses the configured database, which may contain
+    # seeded lab orders. Verify that the five records created above are visible
+    # without assuming the aggregate starts at zero.
+    assert data['lab_orders']['suppressed'] is False
+    assert data['lab_orders']['value'] >= 5
     assert data['encounters']['suppressed'] is True
+    facility_metric = next(metric for metric in data['facility_metrics'] if metric['organization_id'] == parent.pk)
+    assert facility_metric['organization_name'] == parent.name
+    assert facility_metric['encounters']['suppressed'] is True
+    assert 'patient' not in json.dumps(facility_metric).lower()
     assert 'clinical_notes' not in json.dumps(data)
     assert 'patient' not in json.dumps(data).lower()
 

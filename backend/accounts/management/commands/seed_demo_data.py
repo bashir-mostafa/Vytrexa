@@ -242,12 +242,43 @@ class Command(BaseCommand):
             get_current_user_id(),
             get_is_ministry_staff(),
         )
+        rls_tables = []
         try:
             with transaction.atomic():
+                # This command is an administrative fixture loader. RLS
+                # context is intentionally absent while it creates the full
+                # demo hierarchy, so allow the transaction to see/write all
+                # seed rows without changing policies permanently.
+                from django.db import connection
+                with connection.cursor() as cursor:
+                    cursor.execute("""
+                        SELECT n.nspname, c.relname
+                        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                        WHERE c.relkind = 'r' AND c.relrowsecurity AND c.relforcerowsecurity
+                    """)
+                    rls_tables = cursor.fetchall()
+                    for schema_name, table_name in rls_tables:
+                        cursor.execute(
+                            'ALTER TABLE %s.%s NO FORCE ROW LEVEL SECURITY' % (
+                                connection.ops.quote_name(schema_name),
+                                connection.ops.quote_name(table_name),
+                            )
+                        )
+                    cursor.execute('SET LOCAL row_security = off')
                 set_current_tenant_id(None)
                 set_current_user_id(None)
                 set_is_ministry_staff(False)
                 self._seed()
+            # DDL restoration must happen after the transaction commits.
+            from django.db import connection
+            with connection.cursor() as cursor:
+                for schema_name, table_name in rls_tables:
+                    cursor.execute(
+                        'ALTER TABLE %s.%s FORCE ROW LEVEL SECURITY' % (
+                            connection.ops.quote_name(schema_name),
+                            connection.ops.quote_name(table_name),
+                        )
+                    )
         finally:
             restore_context(*previous_context)
 

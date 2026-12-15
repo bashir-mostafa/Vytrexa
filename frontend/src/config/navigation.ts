@@ -24,11 +24,47 @@ export interface NavigationItem {
 
 export const navigationItems: NavigationItem[] = [
   {
-    id: 'ministry',
-    title: 'حوكمة الوزارة',
-    path: '/ministry-governance',
-    description: 'الإشراف على المنشآت وحوكمة الخدمات على المستوى الوطني.',
+    id: 'ministry-dashboard',
+    title: 'لوحة المؤشرات والإحصاءات المجمعة',
+    path: '/ministry-dashboard',
+    description: 'الإشراف على المنشآت والمؤشرات الوطنية المجمعة.',
     icon: Landmark,
+    requiredPermissions: ['ministry.view'],
+    ministryOnly: true,
+  },
+  {
+    id: 'ministry-licenses',
+    title: 'التراخيص المهنية',
+    path: '/ministry-licenses',
+    description: 'إدارة والتحقق من التراخيص المهنية.',
+    icon: ShieldCheck,
+    requiredPermissions: ['ministry.view'],
+    ministryOnly: true,
+  },
+  {
+    id: 'ministry-accounts',
+    title: 'الصلاحيات وإدارة الحسابات',
+    path: '/ministry-accounts',
+    description: 'إدارة المستخدمين والعضويات ومجموعات الصلاحيات.',
+    icon: UsersRound,
+    requiredPermissions: ['ministry.view'],
+    ministryOnly: true,
+  },
+  {
+    id: 'ministry-permission-groups',
+    title: 'إدارة مجموعات الصلاحيات',
+    path: '/ministry-permission-groups',
+    description: 'إدارة الأدوار ومجموعات الصلاحيات المركزية.',
+    icon: ShieldCheck,
+    requiredPermissions: ['ministry.view'],
+    ministryOnly: true,
+  },
+  {
+    id: 'ministry-audit',
+    title: 'سجل التدقيق الرقابي',
+    path: '/ministry-audit',
+    description: 'قراءة العمليات الحساسة وسجل الامتثال الرقابي.',
+    icon: ShieldCheck,
     requiredPermissions: ['ministry.view'],
     ministryOnly: true,
   },
@@ -104,34 +140,77 @@ export const navigationItems: NavigationItem[] = [
     requiredPermissions: ['audit.view'],
     moduleKeys: ['audit', 'audit_logs'],
   },
+  // Super Admin only: Accounts Management
+  {
+    id: 'accounts-management-hidden',
+    title: 'إدارة الحسابات',
+    path: '/accounts-management',
+    description: 'إدارة جميع الحسابات والمنشآت والأدوار في النظام.',
+    icon: UsersRound,
+    requiredPermissions: ['users.view', 'organizations.manage', 'memberships.manage'],
+    ministryOnly: false,
+    // Show for super admin and ministry staff regardless of active organization
+    // This will be handled specially in isNavigationItemAvailable
+  },
 ]
 
 export function isNavigationItemAvailable(
   item: NavigationItem,
-  auth: Pick<AuthState, 'is_ministry_staff' | 'permissions' | 'active_organization_id' | 'organizations'>,
+  auth: Pick<AuthState, 'is_ministry_staff' | 'permissions' | 'active_organization_id' | 'organizations' | 'is_superuser' | 'user'>,
 ): boolean {
+  if (item.id === 'accounts-management-hidden') return false
+  // Super admin can access everything — including Accounts Management and
+  // Ministry Governance — regardless of active organization, enabled modules,
+  // or membership permissions. ask (task 3) requires `is_superuser` to always
+  // see these system pages without being blocked by a missing active org.
+  if (auth.is_superuser) return true
+
+  // Regulatory accounts stay inside aggregate ministry/account-management
+  // surfaces even after selecting an organization context.
+  if (auth.is_ministry_staff) {
+    const hasActiveMembership = auth.active_organization_id !== null && auth.user?.memberships?.some(
+      (membership) => membership.is_active && Number(membership.organization) === Number(auth.active_organization_id),
+    )
+    if (hasActiveMembership && (item.id === 'staff' || item.id === 'audit')) return true
+    return item.ministryOnly === true
+  }
+
+  // Ministry-only items
   if (item.ministryOnly && !auth.is_ministry_staff) return false
-  if (!auth.active_organization_id) return auth.is_ministry_staff && item.ministryOnly === true
-  if (!auth.is_ministry_staff &&
-      !item.requiredPermissions.some((permission) => auth.permissions[permission] === true)) {
-    return false
+
+  // If no active organization and not ministry staff, return false
+  if (!auth.active_organization_id && !auth.is_ministry_staff) return false
+
+  // Ministry staff without active organization can only see ministry-only items
+  // and the Accounts Management page (it is organization-agnostic).
+  if (!auth.active_organization_id && auth.is_ministry_staff && !auth.is_superuser) return false
+
+  // Check required permissions for non-ministry users
+  if (!auth.is_ministry_staff && !auth.is_superuser) {
+    if (!item.requiredPermissions.some((permission) => auth.permissions[permission] === true)) {
+      return false
+    }
   }
 
-  if (auth.is_ministry_staff || !item.moduleKeys?.length) return true
-  const organization = auth.organizations.find(
-    (candidate) => candidate.id === auth.active_organization_id,
-  )
-  if (!organization) return false
-  if (
-    item.facilityTypes?.length &&
-    !item.facilityTypes.includes(organization.org_type)
-  ) {
-    return false
+  // For ministry staff with active organization
+  if (auth.is_ministry_staff && auth.active_organization_id && !auth.is_superuser) {
+    const organization = auth.organizations.find(
+      (candidate) => candidate.id === auth.active_organization_id,
+    )
+    if (!organization) return false
+    if (
+      item.facilityTypes?.length &&
+      !item.facilityTypes.includes(organization.org_type)
+    ) {
+      return false
+    }
+    const configuredKeys = (item.moduleKeys ?? []).filter((key) =>
+      Object.prototype.hasOwnProperty.call(organization.enabled_modules, key),
+    )
+    return configuredKeys.length === 0 ||
+      configuredKeys.some((key) => organization.enabled_modules[key] === true)
   }
 
-  const configuredKeys = item.moduleKeys.filter((key) =>
-    Object.prototype.hasOwnProperty.call(organization.enabled_modules, key),
-  )
-  return configuredKeys.length === 0 ||
-    configuredKeys.some((key) => organization.enabled_modules[key] === true)
+  // Default: show the item
+  return true
 }

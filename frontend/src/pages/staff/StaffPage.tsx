@@ -63,7 +63,7 @@ interface Department {
   is_active: boolean
 }
 
-type FacilityType = 'hq' | 'hospital' | 'clinic' | 'lab' | 'pharmacy'
+type FacilityType = 'hq' | 'directorate' | 'district' | 'hospital' | 'clinic' | 'lab' | 'pharmacy'
 
 interface OrganizationForm {
   name: string
@@ -81,6 +81,8 @@ interface DepartmentForm {
 }
 
 const facilityTypes: { value: FacilityType; label: string }[] = [
+  { value: 'directorate', label: 'مديرية صحة' },
+  { value: 'district', label: 'منطقة صحية' },
   { value: 'hq', label: 'إدارة عامة' },
   { value: 'hospital', label: 'مستشفى' },
   { value: 'clinic', label: 'عيادة' },
@@ -97,6 +99,9 @@ const facilityModules = [
   'ministry',
   'ai_assistant',
 ]
+const allowedModulesByType: Record<FacilityType, string[]> = {
+  hq: ['ministry', 'professional_licenses'], directorate: ['ministry', 'professional_licenses'], district: ['ministry', 'professional_licenses'], hospital: ['patients', 'clinical', 'diagnostics', 'pharmacy', 'operations', 'professional_licenses'], clinic: ['patients', 'clinical', 'diagnostics', 'operations', 'professional_licenses'], lab: ['patients', 'diagnostics', 'professional_licenses'], pharmacy: ['patients', 'pharmacy', 'professional_licenses'],
+}
 
 interface ProfessionalLicense {
   id: number
@@ -107,6 +112,12 @@ interface ProfessionalLicense {
   status: string
   expires_at: string
   issuing_authority: string
+}
+
+type ListResponse<T> = T[] | { results?: T[] }
+
+function asList<T>(payload: ListResponse<T>): T[] {
+  return Array.isArray(payload) ? payload : Array.isArray(payload.results) ? payload.results : []
 }
 
 function parsePermissionMap(value: string): Record<string, boolean> | null {
@@ -173,8 +184,8 @@ export function StaffPage() {
     const errors: string[] = []
     if (canViewUsers) {
       try {
-        const response = await apiClient.get<UserProfile[]>('/api/auth/users/')
-        setUsers(response.data)
+        const response = await apiClient.get<ListResponse<UserProfile>>('/api/auth/users/')
+        setUsers(asList(response.data))
       } catch (error) {
         errors.push(getApiErrorMessage(error))
       }
@@ -183,8 +194,8 @@ export function StaffPage() {
     }
     if (canManageMemberships) {
       try {
-        const response = await apiClient.get<Membership[]>('/api/auth/memberships/')
-        const activeMemberships = response.data.filter((item) => item.deleted_at === null)
+        const response = await apiClient.get<ListResponse<Membership>>('/api/auth/memberships/')
+        const activeMemberships = asList(response.data).filter((item) => item.deleted_at === null)
         setMemberships(activeMemberships)
         setExtraPermissions(Object.fromEntries(activeMemberships.map((item) => [item.id, JSON.stringify(item.extra_permissions, null, 2)])))
         setMembershipGroups(Object.fromEntries(activeMemberships.map((item) => [item.id, item.permission_groups.map((group) => String(group.permission_group))])))
@@ -196,8 +207,8 @@ export function StaffPage() {
     }
     if (canManagePermissions) {
       try {
-        const response = await apiClient.get<PermissionGroup[]>('/api/auth/permission-groups/')
-        setGroups(response.data.filter((item) => item.deleted_at === null))
+        const response = await apiClient.get<ListResponse<PermissionGroup>>('/api/auth/permission-groups/')
+        setGroups(asList(response.data).filter((item) => item.deleted_at === null))
       } catch (error) {
         errors.push(getApiErrorMessage(error))
       }
@@ -207,8 +218,8 @@ export function StaffPage() {
     if (auth.active_organization_id || auth.is_ministry_staff) {
       try {
         const query = canManageDepartments ? '?include_inactive=true' : ''
-        const response = await apiClient.get<Department[]>(`/api/core/departments/${query}`)
-        setDepartments(response.data)
+        const response = await apiClient.get<ListResponse<Department>>(`/api/core/departments/${query}`)
+        setDepartments(asList(response.data))
       } catch (error) {
         errors.push(getApiErrorMessage(error))
       }
@@ -217,8 +228,8 @@ export function StaffPage() {
     }
     if (canViewLicenses) {
       try {
-        const response = await apiClient.get<ProfessionalLicense[]>('/api/auth/licenses/')
-        setLicenses(response.data)
+        const response = await apiClient.get<ListResponse<ProfessionalLicense>>('/api/auth/licenses/')
+        setLicenses(asList(response.data))
       } catch (error) {
         errors.push(getApiErrorMessage(error))
       }
@@ -576,7 +587,7 @@ export function StaffPage() {
               <fieldset>
                 <legend className="mb-2 text-sm font-semibold text-slate-700">الوحدات المفعّلة</legend>
                 <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                  {facilityModules.map((module) => (
+                  {facilityModules.filter((module) => allowedModulesByType[organizationForm.org_type].includes(module)).map((module) => (
                     <label key={module} className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700">
                       <input type="checkbox" checked={organizationForm.enabled_modules[module] === true} onChange={(event) => setOrganizationForm({
                         ...organizationForm,

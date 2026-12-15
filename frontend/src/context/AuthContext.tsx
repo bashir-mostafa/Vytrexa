@@ -28,7 +28,7 @@ interface AuthContextValue extends AuthState {
   login: (credentials: LoginCredentials) => Promise<AuthState>
   refresh: () => Promise<AuthState>
   logout: () => void
-  switchOrganization: (organizationId: number) => Promise<void>
+  switchOrganization: (organizationId: number | null) => Promise<void>
   hasPermission: (required: string | string[]) => boolean
 }
 
@@ -39,6 +39,7 @@ const emptyAuthState: AuthState = {
   active_organization_id: null,
   membership_id: null,
   is_ministry_staff: false,
+  is_superuser: false,
   roles: [],
   permissions: {},
   organizations: [],
@@ -52,11 +53,11 @@ async function fetchAuthProfile(): Promise<{
 }> {
   const [profileResponse, organizationsResponse] = await Promise.all([
     apiClient.post<MeResponse>('/api/auth/me/'),
-    apiClient.get<OrganizationInfo[]>('/api/core/organizations/'),
+    apiClient.get<OrganizationInfo[] | { results?: OrganizationInfo[] }>('/api/core/organizations/'),
   ])
   return {
     profile: profileResponse.data,
-    organizations: organizationsResponse.data,
+    organizations: Array.isArray(organizationsResponse.data) ? organizationsResponse.data : organizationsResponse.data.results ?? [],
   }
 }
 
@@ -72,6 +73,7 @@ function stateFromProfile(
     active_organization_id: profile.active_organization_id,
     membership_id: profile.membership_id,
     is_ministry_staff: profile.is_ministry_staff,
+    is_superuser: profile.is_superuser ?? profile.user.is_superuser,
     roles: profile.roles,
     permissions: profile.permissions,
     organizations,
@@ -132,9 +134,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAuth(emptyAuthState)
   }, [])
 
-  const switchOrganization = useCallback(async (organizationId: number) => {
+  const switchOrganization = useCallback(async (organizationId: number | null) => {
     const response = await apiClient.post<AuthTokens & {
-      active_organization: { id: number; name: string }
+    active_organization: { id: number; name: string } | null
     }>('/api/auth/switch-org/', { organization_id: organizationId })
 
     setTokens(response.data)
@@ -142,7 +144,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       ...previous,
       accessToken: response.data.access,
       refreshToken: response.data.refresh,
-      active_organization_id: response.data.active_organization.id,
+      active_organization_id: response.data.active_organization?.id ?? null,
       membership_id:
         previous.organizations.find((item) => item.id === organizationId)?.membership_id ?? null,
       roles: [],
@@ -154,11 +156,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const hasPermission = useCallback(
     (required: string | string[]) => {
       if (!auth.user) return false
+      // Superusers bypass every permission check, even without an active
+      // organization or membership (mirrors the backend HasOrgPermission).
+      if (auth.is_superuser) return true
       if (auth.is_ministry_staff) return true
       const permissions = Array.isArray(required) ? required : [required]
       return permissions.some((permission) => auth.permissions[permission] === true)
     },
-    [auth.is_ministry_staff, auth.permissions, auth.user],
+    [auth.is_ministry_staff, auth.is_superuser, auth.permissions, auth.user],
   )
 
   const activeOrganization = useMemo(

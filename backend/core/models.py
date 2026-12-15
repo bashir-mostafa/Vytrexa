@@ -20,6 +20,8 @@ class Organization(models.Model):
     """
     ORG_TYPE_CHOICES = [
         ('hq', 'HQ'),
+        ('directorate', 'Health Directorate'),
+        ('district', 'Health District'),
         ('hospital', 'Hospital'),
         ('clinic', 'Clinic'),
         ('lab', 'Lab'),
@@ -41,6 +43,11 @@ class Organization(models.Model):
     deleted_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    # Keep both the conventional manager used by application code and an
+    # explicit unscoped manager used by administrative maintenance commands.
+    objects = models.Manager()
+    all_objects = models.Manager()
 
     class Meta:
         db_table = 'organization'

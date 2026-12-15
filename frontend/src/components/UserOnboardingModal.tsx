@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useEffect } from 'react'
 import { Modal, PrimaryButton, SecondaryButton, ErrorAlert, SuccessAlert, LoadingState } from './OperationalUI'
 import { apiClient, getApiErrorMessage } from '../api/client'
 import type { OrganizationInfo } from '../types/auth'
@@ -9,6 +9,9 @@ interface PermissionGroupOption {
   is_system: boolean
   permissions: string[]
 }
+interface PermissionGroupApi { id: number; name: string; is_system: boolean; permissions: Record<string, boolean> }
+interface ExistingUser { id: number; full_name: string; email: string; is_active: boolean }
+type UserListResponse = ExistingUser[] | { results?: ExistingUser[] }
 
 interface OnboardingFormData {
   full_name: string
@@ -33,8 +36,6 @@ export function UserOnboardingModal({
   activeOrganization?: OrganizationInfo
   defaultOrganizationId?: number | null
 }) {
-  if (!isOpen) return null
-
   const [form, setForm] = useState<OnboardingFormData>({
     full_name: '',
     email: '',
@@ -53,6 +54,25 @@ export function UserOnboardingModal({
   const [loadingGroups, setLoadingGroups] = useState(false)
   const [permissionGroups, setPermissionGroups] = useState<PermissionGroupOption[]>([])
   const [filter, setFilter] = useState<string>('')
+  const [existingUsers, setExistingUsers] = useState<ExistingUser[]>([])
+  const [userSearch, setUserSearch] = useState('')
+
+  useEffect(() => {
+    if (isOpen && defaultOrganizationId) {
+      setForm((current) => ({ ...current, organization_id: defaultOrganizationId }))
+      void loadPermissionGroups()
+    }
+  }, [isOpen, defaultOrganizationId])
+
+  useEffect(() => {
+    if (!isOpen || !form.link_existing) return
+    apiClient.get<UserListResponse>('/api/auth/users/?page_size=100').then((response) => {
+      const users = Array.isArray(response.data) ? response.data : response.data.results ?? []
+      setExistingUsers(users.filter((user) => user.is_active))
+    }).catch((requestError) => setError(getApiErrorMessage(requestError)))
+  }, [isOpen, form.link_existing])
+
+  const matchingUsers = existingUsers.filter((user) => `${user.full_name} ${user.email}`.toLowerCase().includes(userSearch.toLowerCase()))
 
   // Filter permission groups
   const filteredGroups = permissionGroups.filter((g) =>
@@ -65,10 +85,8 @@ export function UserOnboardingModal({
     if (!orgId) return
     setLoadingGroups(true)
     try {
-      const response = await apiClient.get<PermissionGroupOption[]>(
-        `/api/auth/permission-catalog/?filter=${filter}`
-      )
-      setPermissionGroups(response.data)
+      const response = await apiClient.get<PermissionGroupApi[]>('/api/auth/permission-groups/')
+      setPermissionGroups(response.data.map((group) => ({ value: group.id, label: group.name, is_system: group.is_system, permissions: Object.keys(group.permissions ?? {}) })))
     } catch (error) {
       setError(getApiErrorMessage(error))
     } finally {
@@ -133,6 +151,7 @@ export function UserOnboardingModal({
     await loadPermissionGroups()
   }, [loadPermissionGroups])
 
+  if (!isOpen) return null
   return (
     <Modal title="إنشاء مستخدم جديد" onClose={handleCancel} maxWidth="max-w-3xl">
       {loading && <LoadingState label="جاري إنشاء المستخدم…" />}
@@ -149,7 +168,7 @@ export function UserOnboardingModal({
             الاسم الكامل
           </label>
           <input
-            required
+            required={!form.link_existing}
             type="text"
             value={form.full_name}
             onChange={(e) =>
@@ -177,8 +196,14 @@ export function UserOnboardingModal({
           />
         </div>
 
+        <label className="flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 p-3 text-sm font-semibold text-indigo-900">
+          <input type="checkbox" checked={form.link_existing} onChange={(event) => setForm((prev) => ({ ...prev, link_existing: event.target.checked }))} />
+          ربط مستخدم موجود بدل إنشاء حساب جديد
+        </label>
+        {form.link_existing && <div className="rounded-xl border border-indigo-200 p-3"><label className="block text-sm font-semibold text-slate-700">اختر المستخدم الموجود<input value={userSearch} onChange={(event) => setUserSearch(event.target.value)} placeholder="ابحث بالاسم أو البريد" className="mt-2 h-10 w-full rounded-lg border px-3 text-sm" /></label><select required={!form.email} value={form.email} onChange={(event) => { const user = matchingUsers.find((item) => item.email === event.target.value); setForm((prev) => ({ ...prev, email: event.target.value, full_name: user?.full_name ?? prev.full_name })) }} className="mt-2 h-10 w-full rounded-lg border bg-white px-3 text-sm"><option value="">اختر حسابًا</option>{matchingUsers.map((user) => <option key={user.id} value={user.email}>{user.full_name} · {user.email}</option>)}</select></div>}
+
         {/* Password */}
-        {activeOrganization?.id ? (
+        {!form.link_existing && activeOrganization?.id ? (
           <div>
             <label className="block text-sm font-semibold text-slate-700 mb-1.5">
               كلمة المرور
@@ -203,7 +228,7 @@ export function UserOnboardingModal({
         )}
 
         {/* Organization */}
-        {!activeOrganization && (
+        {!activeOrganization && !defaultOrganizationId && (
           <div>
             <label className="block text-sm font-semibold text-slate-700 mb-1.5">
               المنشأة
@@ -220,7 +245,7 @@ export function UserOnboardingModal({
         )}
 
         {/* Department */}
-        {form.organization_id && (
+        {form.organization_id && !defaultOrganizationId && (
           <div>
             <label className="block text-sm font-semibold text-slate-700 mb-1.5">
               القسم
@@ -253,7 +278,7 @@ export function UserOnboardingModal({
             />
             <PrimaryButton
               onClick={loadPermissionGroups}
-              disabled={loadingGroups || !activeOrganization}
+              disabled={loadingGroups || !(activeOrganization?.id || defaultOrganizationId)}
               className="px-3 py-1.5 text-xs font-semibold"
             >
               {loadingGroups ? 'جارٍ التحميل…' : 'تحميل'}

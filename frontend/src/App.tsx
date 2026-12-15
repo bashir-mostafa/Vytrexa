@@ -15,6 +15,10 @@ import { OperationsPage } from './pages/operations/OperationsPage'
 import { StaffPage } from './pages/staff/StaffPage'
 import { AuditLogsPage } from './pages/audit/AuditLogsPage'
 import { MinistryGovernancePage } from './pages/ministry/MinistryGovernancePage'
+import { MinistryLicensesPage } from './pages/ministry/MinistryLicensesPage'
+import { MinistryPermissionGroupsPage } from './pages/ministry/MinistryPermissionGroupsPage'
+import { FacilityDetailsPage } from './pages/ministry/FacilityDetailsPage'
+import { AccountsManagementPage } from './pages/accounts/AccountsManagementPage'
 import { useAuth } from './context/AuthContext'
 
 function HomeRedirect() {
@@ -23,7 +27,7 @@ function HomeRedirect() {
   const noFacilityMinistryMembership =
     is_ministry_staff && (user?.memberships.length ?? 0) === 0
   const destination = noFacilityMinistryMembership
-    ? '/ministry-governance'
+    ? '/ministry-dashboard'
     : user ? '/dashboard' : '/login'
   return <Navigate to={destination} replace />
 }
@@ -50,7 +54,7 @@ export default function App() {
           <Route
             path="/patients"
             element={
-              <PermissionGuard requiredPermissions={['patients.view']}>
+              <PermissionGuard requiredPermissions={['patients.view']} denyMinistry>
                 <PatientsDirectoryPage />
               </PermissionGuard>
             }
@@ -58,7 +62,7 @@ export default function App() {
           <Route
             path="/patients/:id"
             element={
-              <PermissionGuard requiredPermissions={['patients.view']}>
+              <PermissionGuard requiredPermissions={['patients.view']} denyMinistry>
                 <PatientProfilePage />
               </PermissionGuard>
             }
@@ -66,7 +70,7 @@ export default function App() {
           <Route
             path="/clinical"
             element={
-              <PermissionGuard requiredPermissions={['clinical.view']}>
+              <PermissionGuard requiredPermissions={['clinical.view']} denyMinistry>
                 <EncountersPage />
               </PermissionGuard>
             }
@@ -74,17 +78,28 @@ export default function App() {
           <Route
             path="/clinical/:id"
             element={
-              <PermissionGuard requiredPermissions={['clinical.view']}>
+              <PermissionGuard requiredPermissions={['clinical.view']} denyMinistry>
                 <EncounterDetailPage />
               </PermissionGuard>
             }
           />
-          <Route path="/diagnostics" element={<PermissionGuard requiredPermissions={['lab.view']}><DiagnosticsPage /></PermissionGuard>} />
-          <Route path="/pharmacy" element={<PermissionGuard requiredPermissions={['pharmacy.view']}><PharmacyPage /></PermissionGuard>} />
-          <Route path="/operations" element={<PermissionGuard requiredPermissions={['operations.appointments.view', 'operations.billing.view', 'operations.beds.view', 'operations.stock.view']}><OperationsPage /></PermissionGuard>} />
+          <Route path="/diagnostics" element={<PermissionGuard requiredPermissions={['lab.view']} denyMinistry><DiagnosticsPage /></PermissionGuard>} />
+          <Route path="/pharmacy" element={<PermissionGuard requiredPermissions={['pharmacy.view']} denyMinistry><PharmacyPage /></PermissionGuard>} />
+          <Route path="/operations" element={<PermissionGuard requiredPermissions={['operations.appointments.view', 'operations.billing.view', 'operations.beds.view', 'operations.stock.view']} denyMinistry><OperationsPage /></PermissionGuard>} />
           <Route path="/staff" element={<PermissionGuard requiredPermissions={['memberships.manage', 'users.view', 'permissions.manage']}><StaffPage /></PermissionGuard>} />
           <Route path="/audit-logs" element={<PermissionGuard requiredPermissions={['audit.view']}><AuditLogsPage /></PermissionGuard>} />
+          <Route path="/accounts-management" element={
+            <PermissionGuard requiredPermissions={['users.view', 'organizations.manage', 'memberships.manage']}>
+              <AccountsManagementPage />
+            </PermissionGuard>
+          } />
           <Route path="/ministry-governance" element={<PermissionGuard requiredPermissions={['ministry.view']}><MinistryGovernancePage /></PermissionGuard>} />
+          <Route path="/ministry-dashboard" element={<PermissionGuard requiredPermissions={['ministry.view']}><MinistryGovernancePage /></PermissionGuard>} />
+          <Route path="/ministry-licenses" element={<PermissionGuard requiredPermissions={['ministry.view']}><MinistryLicensesPage /></PermissionGuard>} />
+          <Route path="/ministry-accounts" element={<PermissionGuard requiredPermissions={['ministry.view']}><AccountsManagementPage /></PermissionGuard>} />
+          <Route path="/ministry-permission-groups" element={<PermissionGuard requiredPermissions={['ministry.view']}><MinistryPermissionGroupsPage /></PermissionGuard>} />
+          <Route path="/ministry-audit" element={<PermissionGuard requiredPermissions={['ministry.view']}><AuditLogsPage /></PermissionGuard>} />
+          <Route path="/ministry-governance/facilities/:id" element={<PermissionGuard requiredPermissions={['ministry.view']}><FacilityDetailsPage /></PermissionGuard>} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Route>

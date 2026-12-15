@@ -16,18 +16,21 @@ export interface UserProfile {
   username: string
   email: string
   full_name: string
+  national_id?: string | null
   is_ministry_staff: boolean
   is_superuser: boolean
   is_active: boolean
   organization: number | null
   organization_name?: string | null
+  default_department?: number | null
+  default_department_name?: string | null
   memberships: MembershipSummary[]
 }
 
 export interface OrganizationInfo {
   id: number
   name: string
-  org_type: 'hq' | 'hospital' | 'clinic' | 'lab' | 'pharmacy' | string
+  org_type: 'hq' | 'directorate' | 'district' | 'hospital' | 'clinic' | 'lab' | 'pharmacy' | string
   parent_id: number | null
   parent_name: string | null
   parent_type: string | null
@@ -42,6 +45,7 @@ export interface MeResponse {
   user: UserProfile
   active_organization_id: number | null
   is_ministry_staff: boolean
+  is_superuser: boolean
   membership_id: number | null
   roles: string[]
   permissions: Record<string, boolean>
@@ -54,6 +58,7 @@ export interface AuthState {
   active_organization_id: number | null
   membership_id: number | null
   is_ministry_staff: boolean
+  is_superuser: boolean
   roles: string[]
   permissions: Record<string, boolean>
   organizations: OrganizationInfo[]

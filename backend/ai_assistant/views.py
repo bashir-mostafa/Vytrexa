@@ -10,7 +10,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.models import AuditLog
-from accounts.permissions import HasOrgPermission, IsModuleEnabled
+from accounts.permissions import DenyMinistryIndividualAccess, HasOrgPermission, IsModuleEnabled
 from clinical.access import accessible_patient_ids, current_tenant_id
 from clinical.models import Diagnosis, Encounter, Prescription
 from core.context import get_current_tenant_id
@@ -25,7 +25,7 @@ ADVISORY_DISCLAIMER = (
 
 
 class EncounterSummaryView(APIView):
-    permission_classes = [IsAuthenticated, IsModuleEnabled, HasOrgPermission]
+    permission_classes = [IsAuthenticated, DenyMinistryIndividualAccess, IsModuleEnabled, HasOrgPermission]
     required_module = 'ai_assistant'
     required_permission = 'ai_assistant.summarize'
 

@@ -25,10 +25,11 @@ class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = [
-            'id', 'username', 'email', 'full_name', 'is_ministry_staff',
+            'id', 'username', 'email', 'full_name', 'national_id', 'is_ministry_staff',
+            'is_superuser',
             'is_active', 'organization', 'organization_name',
             'default_department', 'default_department_name',
-            'memberships', 'created_at', 'updated_at'
+            'memberships', 'deleted_at', 'created_at', 'updated_at'
         ]
         read_only_fields = ['id', 'created_at', 'updated_at', 'memberships']
     
@@ -45,7 +46,7 @@ class UserCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = [
-            'username', 'email', 'full_name', 'password',
+            'username', 'email', 'full_name', 'national_id', 'password',
             'organization', 'default_department', 'is_ministry_staff'
         ]
     
@@ -164,6 +165,10 @@ def add_auth_context_claims(token, user, membership=None, organization_id=None):
     token['is_superuser'] = user.is_superuser
     token['org_id'] = active_org_id
     token['membership_id'] = membership.id if membership and hasattr(membership, 'id') else None
+    token['department_ids'] = (
+        list(membership.departments.values_list('id', flat=True))
+        if membership and hasattr(membership, 'departments') else []
+    )
     token['roles'] = roles
     token['permissions'] = permissions
     return token
@@ -179,6 +184,7 @@ class MeSerializer(serializers.Serializer):
     user = serializers.SerializerMethodField()
     active_organization_id = serializers.SerializerMethodField()
     is_ministry_staff = serializers.SerializerMethodField()
+    is_superuser = serializers.SerializerMethodField()
     membership_id = serializers.SerializerMethodField()
     roles = serializers.SerializerMethodField()
     permissions = serializers.SerializerMethodField()
@@ -202,7 +208,14 @@ class MeSerializer(serializers.Serializer):
         return bool(
             self.context.get('is_ministry_staff', False)
             or obj.is_ministry_staff
+            or obj.is_superuser
         )
+
+    def get_is_superuser(self, obj):
+        if obj.is_superuser:
+            return True
+        token_user = (self.context.get('request').user if self.context.get('request') else None)
+        return bool(token_user and getattr(token_user, 'is_superuser', False))
 
     def get_membership_id(self, obj):
         membership = self._active_membership(obj)
@@ -215,6 +228,12 @@ class MeSerializer(serializers.Serializer):
         return list(membership.membership_groups.values_list('permission_group__name', flat=True))
 
     def get_permissions(self, obj):
+        # Superusers bypass membership-permission resolution entirely, even with
+        # no active organization/membership (see IsModuleEnabled/HasOrgPermission).
+        if obj.is_superuser:
+            from accounts.permission_presets import SYSTEM_PERMISSION_CODES
+
+            return {code: True for code in SYSTEM_PERMISSION_CODES}
         membership = self._active_membership(obj)
         return membership.get_effective_permissions() if membership else {}
 
@@ -223,15 +242,33 @@ class ProfessionalLicenseSerializer(serializers.ModelSerializer):
     """Serializer for ProfessionalLicense."""
     
     user_name = serializers.CharField(source='user.full_name', read_only=True)
+    organization_name = serializers.CharField(source='organization.name', read_only=True, allow_null=True, default=None)
+    department_name = serializers.CharField(source='department.name', read_only=True, allow_null=True, default=None)
     
     class Meta:
         model = ProfessionalLicense
         fields = [
-            'id', 'user', 'user_name', 'license_number', 'specialty',
+            'id', 'user', 'user_name', 'organization', 'organization_name',
+            'department', 'department_name', 'license_number', 'specialty',
             'status', 'expires_at', 'issuing_authority',
             'created_at', 'updated_at'
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']
+
+    def validate(self, attrs):
+        organization = attrs.get('organization', getattr(self.instance, 'organization', None))
+        department = attrs.get('department', getattr(self.instance, 'department', None))
+        if department and organization and department.organization_id != organization.id:
+            raise serializers.ValidationError({'department': 'The department must belong to the selected organization.'})
+        user = attrs.get('user', getattr(self.instance, 'user', None))
+        if user and (not user.is_active or user.deleted_at is not None):
+            raise serializers.ValidationError({'user': 'A license cannot be assigned to an inactive or deleted user.'})
+        if user and organization and not (
+            user.organization_id == organization.id
+            or user.memberships.filter(organization=organization, is_active=True, deleted_at__isnull=True).exists()
+        ):
+            raise serializers.ValidationError({'organization': 'The user must have an active membership in the selected organization.'})
+        return attrs
 
 
 class PermissionGroupSerializer(serializers.ModelSerializer):
@@ -253,6 +290,25 @@ class PermissionGroupSerializer(serializers.ModelSerializer):
         read_only_fields = [
             'id', 'is_system', 'deleted_at', 'created_at', 'updated_at'
         ]
+
+    def validate(self, attrs):
+        request = self.context.get('request')
+        actor = getattr(request, 'user', None)
+        if not actor or actor.is_superuser or actor.is_ministry_staff:
+            return attrs
+        organization = attrs.get('organization', self.instance.organization if self.instance else None)
+        actor_membership = Membership.objects.filter(
+            user=actor, organization=organization, is_active=True, deleted_at__isnull=True,
+        ).first()
+        if not actor_membership:
+            raise serializers.ValidationError('لا توجد عضوية فعّالة للمستخدم المنفّذ في هذه المنشأة.')
+        permissions = attrs.get('permissions', self.instance.permissions if self.instance else {}) or {}
+        forbidden = sorted(code for code, enabled in permissions.items() if enabled and not actor_membership.get_effective_permissions().get(code, False))
+        if forbidden:
+            raise serializers.ValidationError({'permissions': f'لا يمكن إنشاء أو تعديل مجموعة بصلاحيات أعلى منك: {", ".join(forbidden)}.'})
+        if self.instance and self.instance.is_system:
+            raise serializers.ValidationError('مجموعات النظام غير قابلة للتعديل.')
+        return attrs
 
 
 class MembershipGroupSerializer(serializers.ModelSerializer):
@@ -300,42 +356,94 @@ class MembershipSerializer(serializers.ModelSerializer):
         write_only=True,
         required=False,
     )
+    department_ids = serializers.PrimaryKeyRelatedField(
+        source='departments',
+        queryset=Department.all_objects.filter(deleted_at__isnull=True, is_active=True),
+        many=True,
+        required=False,
+    )
+    department_names = serializers.SerializerMethodField()
     
     class Meta:
         model = Membership
         fields = [
             'id', 'user', 'user_email', 'user_name', 'organization',
-            'organization_name', 'extra_permissions', 'is_active',
+            'organization_name', 'department', 'department_ids', 'department_names',
+            'extra_permissions', 'is_active',
             'is_primary', 'permission_groups', 'effective_permissions',
             'permission_group_ids', 'deleted_at', 'created_at', 'updated_at'
         ]
-        read_only_fields = ['id', 'user', 'organization', 'created_at', 'updated_at']
+        read_only_fields = ['id', 'user', 'created_at', 'updated_at']
     
     def get_effective_permissions(self, obj):
         return obj.get_effective_permissions()
 
+    def get_department_names(self, obj):
+        return list(obj.departments.values_list('name', flat=True))
+
+    def validate_department_ids(self, departments):
+        return departments
+
     def validate_permission_group_ids(self, values):
         if len(values) != len(set(values)):
             raise serializers.ValidationError('Permission group IDs must be unique.')
-        organization_id = self.instance.organization_id if self.instance else None
-        groups = PermissionGroup.objects.filter(
-            pk__in=values,
-            deleted_at__isnull=True,
-        )
-        if organization_id is not None:
-            groups = groups.filter(
-                Q(organization_id=organization_id) | Q(organization__isnull=True)
-            )
-        if groups.count() != len(values):
-            raise serializers.ValidationError(
-                'Each permission group must be active and belong to this organization or be global.'
-            )
         return values
+
+    def validate(self, attrs):
+        self._validate_no_privilege_escalation(attrs)
+        organization = attrs.get('organization', self.instance.organization if self.instance else None)
+        departments = attrs.get('departments', list(self.instance.departments.all()) if self.instance else [])
+        if organization and any(department.organization_id != organization.id for department in departments):
+            raise serializers.ValidationError({'department_ids': 'All departments must belong to the membership organization.'})
+        group_ids = attrs.get('permission_group_ids')
+        if group_ids is not None and organization:
+            groups = PermissionGroup.all_objects.filter(pk__in=group_ids, deleted_at__isnull=True).filter(
+                Q(organization=organization) | Q(organization__isnull=True)
+            )
+            if groups.count() != len(group_ids):
+                raise serializers.ValidationError({'permission_group_ids': 'Each permission group must belong to this organization or be global.'})
+        if self.instance and organization and Membership.objects.filter(
+            user=self.instance.user, organization=organization, deleted_at__isnull=True,
+        ).exclude(pk=self.instance.pk).exists():
+            raise serializers.ValidationError({'organization': 'This user already has a membership in the selected organization.'})
+        return attrs
+
+    def _validate_no_privilege_escalation(self, attrs):
+        request = self.context.get('request')
+        actor = getattr(request, 'user', None)
+        if not actor or actor.is_superuser or actor.is_ministry_staff:
+            return
+        organization = attrs.get('organization', self.instance.organization if self.instance else None)
+        actor_membership = Membership.objects.filter(
+            user=actor, organization=organization, is_active=True, deleted_at__isnull=True,
+        ).first()
+        if not actor_membership:
+            raise serializers.ValidationError('لا توجد عضوية فعّالة للمستخدم المنفّذ في هذه المنشأة.')
+        actor_permissions = actor_membership.get_effective_permissions()
+        requested = dict(attrs.get('extra_permissions', self.instance.extra_permissions if self.instance else {}) or {})
+        group_ids = attrs.get('permission_group_ids')
+        if group_ids is None and self.instance:
+            group_ids = list(self.instance.membership_groups.values_list('permission_group_id', flat=True))
+        if group_ids:
+            for permissions in PermissionGroup.all_objects.filter(pk__in=group_ids, deleted_at__isnull=True).values_list('permissions', flat=True):
+                requested.update(permissions or {})
+        forbidden = sorted(code for code, enabled in requested.items() if enabled and not actor_permissions.get(code, False))
+        if forbidden:
+            raise serializers.ValidationError({'permission_group_ids': f'لا يمكن منح صلاحيات أعلى من صلاحياتك: {", ".join(forbidden)}.'})
+        if self.instance:
+            current = self.instance.get_effective_permissions()
+            if any(enabled and not actor_permissions.get(code, False) for code, enabled in current.items()):
+                raise serializers.ValidationError('لا يمكنك تعديل عضوية تملك صلاحيات أعلى منك.')
 
     @transaction.atomic
     def update(self, instance, validated_data):
         permission_group_ids = validated_data.pop('permission_group_ids', None)
+        departments = validated_data.pop('departments', None)
         membership = super().update(instance, validated_data)
+        if departments is not None:
+            membership.departments.set(departments)
+            membership.department = departments[0] if departments else None
+            membership.save(update_fields=['department', 'updated_at'])
         if permission_group_ids is not None:
             groups = PermissionGroup.objects.filter(pk__in=permission_group_ids)
             MembershipGroup.objects.filter(membership=membership).delete()
@@ -354,15 +462,38 @@ class MembershipCreateSerializer(serializers.ModelSerializer):
         write_only=True,
         required=False
     )
+    department_ids = serializers.PrimaryKeyRelatedField(
+        source='departments',
+        queryset=Department.all_objects.filter(deleted_at__isnull=True, is_active=True),
+        many=True,
+        required=False,
+    )
     
     class Meta:
         model = Membership
         fields = [
-            'user', 'organization', 'extra_permissions',
+            'user', 'organization', 'department', 'department_ids', 'extra_permissions',
             'is_active', 'is_primary', 'permission_group_ids'
         ]
     
     def validate(self, attrs):
+        request = self.context.get('request')
+        actor = getattr(request, 'user', None)
+        if actor and not actor.is_superuser and not actor.is_ministry_staff:
+            organization = attrs.get('organization')
+            actor_membership = Membership.objects.filter(
+                user=actor, organization=organization, is_active=True, deleted_at__isnull=True,
+            ).first()
+            if not actor_membership:
+                raise serializers.ValidationError('لا توجد عضوية فعّالة للمستخدم المنفّذ في هذه المنشأة.')
+            requested = dict(attrs.get('extra_permissions') or {})
+            for permissions in PermissionGroup.all_objects.filter(
+                pk__in=attrs.get('permission_group_ids', []), deleted_at__isnull=True,
+            ).values_list('permissions', flat=True):
+                requested.update(permissions or {})
+            forbidden = sorted(code for code, enabled in requested.items() if enabled and not actor_membership.get_effective_permissions().get(code, False))
+            if forbidden:
+                raise serializers.ValidationError({'permission_group_ids': f'لا يمكن منح صلاحيات أعلى من صلاحياتك: {", ".join(forbidden)}.'})
         group_ids = attrs.get('permission_group_ids', [])
         if len(group_ids) != len(set(group_ids)):
             raise serializers.ValidationError({
@@ -381,12 +512,20 @@ class MembershipCreateSerializer(serializers.ModelSerializer):
                     'permission_group_ids':
                         'Each permission group must be active and belong to this organization or be global.'
                 })
+        organization = attrs.get('organization')
+        departments = attrs.get('departments', [])
+        if any(department.organization_id != organization.id for department in departments):
+            raise serializers.ValidationError({'department_ids': 'All departments must belong to the selected organization.'})
         return attrs
 
     @transaction.atomic
     def create(self, validated_data):
         permission_group_ids = validated_data.pop('permission_group_ids', [])
+        departments = validated_data.pop('departments', [])
+        if departments and not validated_data.get('department'):
+            validated_data['department'] = departments[0]
         membership = Membership.objects.create(**validated_data)
+        membership.departments.set(departments)
         groups = PermissionGroup.all_objects.filter(
             pk__in=permission_group_ids,
             deleted_at__isnull=True,
@@ -433,7 +572,7 @@ class AuditLogSerializer(serializers.ModelSerializer):
 class SwitchOrgSerializer(serializers.Serializer):
     """Serializer for organization switching."""
     
-    organization_id = serializers.IntegerField()
+    organization_id = serializers.IntegerField(required=False, allow_null=True)
 
 
 class UserOnboardSerializer(serializers.Serializer):
@@ -441,6 +580,8 @@ class UserOnboardSerializer(serializers.Serializer):
     
     full_name = serializers.CharField(max_length=255)
     email = serializers.EmailField()
+    username = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    national_id = serializers.CharField(max_length=50, required=False, allow_blank=True, allow_null=True)
     password = serializers.CharField(write_only=True, min_length=8, required=False, allow_blank=True)
     organization_id = serializers.IntegerField(required=False, allow_null=True)
     permission_group_ids = serializers.ListField(
@@ -449,6 +590,11 @@ class UserOnboardSerializer(serializers.Serializer):
         default=list,
     )
     department_id = serializers.IntegerField(required=False, allow_null=True)
+    department_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1), required=False, default=list,
+    )
+    extra_permissions = serializers.DictField(child=serializers.BooleanField(), required=False, default=dict)
+    professional_license = serializers.DictField(required=False, allow_null=True)
     is_primary = serializers.BooleanField(default=True)
     must_change_password = serializers.BooleanField(default=True)
     link_existing = serializers.BooleanField(default=False)
@@ -475,9 +621,41 @@ class UserOnboardSerializer(serializers.Serializer):
                 'organization_id': 'يجب تحديد منشأة للمستخدم.'
             })
         
-        # Check if email exists
+        national_id = (attrs.get('national_id') or '').strip() or None
+        attrs['national_id'] = national_id
+        username = (attrs.get('username') or '').strip()
+        if username and User.all_objects.filter(username__iexact=username).exists():
+            raise serializers.ValidationError({'username': 'اسم المستخدم مستخدم بالفعل.'})
+        if national_id and User.all_objects.filter(national_id=national_id).exists() and not attrs.get('link_existing'):
+            raise serializers.ValidationError({'national_id': 'الرقم الوطني مستخدم بالفعل.'})
+
+        department_ids = list(dict.fromkeys(attrs.get('department_ids') or []))
+        if attrs.get('department_id') and attrs['department_id'] not in department_ids:
+            department_ids.insert(0, attrs['department_id'])
+        attrs['department_ids'] = department_ids
+        if organization_id and department_ids:
+            valid_department_count = Department.all_objects.filter(
+                id__in=department_ids,
+                organization_id=organization_id,
+                is_active=True,
+                deleted_at__isnull=True,
+            ).count()
+            if valid_department_count != len(department_ids):
+                raise serializers.ValidationError({'department_ids': 'يجب أن تتبع جميع الأقسام للمنشأة المحددة.'})
+
+        group_ids = attrs.get('permission_group_ids', [])
+        if organization_id and group_ids:
+            valid_group_count = PermissionGroup.all_objects.filter(
+                pk__in=group_ids, deleted_at__isnull=True,
+            ).filter(Q(organization_id=organization_id) | Q(organization__isnull=True)).count()
+            if valid_group_count != len(set(group_ids)):
+                raise serializers.ValidationError({'permission_group_ids': 'توجد مجموعة صلاحيات غير صالحة لهذه المنشأة.'})
+
+        # Check if user exists
         email = attrs.get('email')
-        existing_user = User.objects.filter(email=email).first()
+        existing_user = User.all_objects.filter(
+            Q(email__iexact=email) | Q(username__iexact=username) | (Q(national_id=national_id) if national_id else Q(pk__isnull=True))
+        ).first()
         if existing_user and not attrs.get('link_existing'):
             raise serializers.ValidationError({
                 'email': 'هذا البريد الإلكتروني مسجل مسبقاً. استخدم خيار "ربط مستخدم موجود" أو مرر link_existing=true.'
@@ -495,13 +673,16 @@ class UserOnboardSerializer(serializers.Serializer):
         password = validated_data.get('password')
         organization_id = validated_data.get('organization_id')
         permission_group_ids = validated_data.get('permission_group_ids', [])
-        department_id = validated_data.get('department_id')
+        department_ids = validated_data.get('department_ids', [])
+        department_id = department_ids[0] if department_ids else validated_data.get('department_id')
+        extra_permissions = validated_data.get('extra_permissions', {})
+        national_id = validated_data.get('national_id')
         is_primary = validated_data.get('is_primary', True)
         must_change_password = validated_data.get('must_change_password', True)
         link_existing = validated_data.get('link_existing', False)
         
         # Generate username from email
-        base_username = email.split('@')[0]
+        base_username = validated_data.get('username') or email.split('@')[0]
         username = base_username
         counter = 1
         while User.objects.filter(username=username).exists():
@@ -515,15 +696,22 @@ class UserOnboardSerializer(serializers.Serializer):
             password = temp_password
         
         # Check if user exists (for linking)
-        existing_user = User.objects.filter(email=email).first()
+        existing_user = User.all_objects.filter(
+            Q(email__iexact=email)
+            | Q(username__iexact=validated_data.get('username', ''))
+            | (Q(national_id=national_id) if national_id else Q(pk__isnull=True))
+        ).first()
         if existing_user and link_existing:
             user = existing_user
+            if user.deleted_at is not None:
+                raise serializers.ValidationError({'email': 'لا يمكن ربط حساب محذوف ناعماً قبل استعادته.'})
         else:
             # Create new user
             user = User.objects.create(
                 username=username,
                 email=email,
                 full_name=full_name,
+                national_id=national_id,
                 is_ministry_staff=bool(organization_id is None and is_ministry),
                 organization_id=organization_id,
                 default_department_id=department_id,
@@ -549,6 +737,11 @@ class UserOnboardSerializer(serializers.Serializer):
             
             if existing_membership:
                 membership = existing_membership
+                membership.department_id = department_id
+                membership.extra_permissions = extra_permissions
+                membership.is_active = True
+                membership.deleted_at = None
+                membership.save(update_fields=['department', 'extra_permissions', 'is_active', 'deleted_at', 'updated_at'])
                 # Update permission groups if provided
                 if permission_group_ids:
                     groups = PermissionGroup.all_objects.filter(
@@ -566,8 +759,10 @@ class UserOnboardSerializer(serializers.Serializer):
                 membership = Membership.objects.create(
                     user=user,
                     organization=organization,
+                    department_id=department_id,
                     is_active=True,
                     is_primary=is_primary,
+                    extra_permissions=extra_permissions,
                 )
                 if permission_group_ids:
                     groups = PermissionGroup.all_objects.filter(
@@ -580,8 +775,23 @@ class UserOnboardSerializer(serializers.Serializer):
                         MembershipGroup(membership=membership, permission_group=group)
                         for group in groups
                     ])
+            membership.departments.set(Department.all_objects.filter(id__in=department_ids))
+
+            if department_id and user.default_department_id is None:
+                user.default_department_id = department_id
+                user.save(update_fields=['default_department', 'updated_at'])
+
+        license_data = validated_data.get('professional_license')
+        professional_license = None
+        if license_data:
+            professional_license = ProfessionalLicense.objects.create(
+                user=user,
+                organization_id=organization_id,
+                department_id=department_id,
+                **license_data,
+            )
         
-        # Audit log
+        # Audit log for user
         AuditLog.objects.create(
             user=request.user,
             organization_id=organization_id,
@@ -593,9 +803,11 @@ class UserOnboardSerializer(serializers.Serializer):
                 'full_name': user.full_name,
                 'is_ministry_staff': user.is_ministry_staff,
                 'temp_password_generated': temp_password is not None,
+                'linked_existing': existing_user is not None,
             },
         )
         
+        # Audit log for membership
         if membership:
             AuditLog.objects.create(
                 user=request.user,
@@ -603,7 +815,13 @@ class UserOnboardSerializer(serializers.Serializer):
                 action='CREATE',
                 resource='membership',
                 resource_id=str(membership.pk),
-                metadata={'is_primary': is_primary},
+                metadata={'is_primary': is_primary, 'department_id': str(department_id) if department_id else None},
+            )
+        if professional_license:
+            AuditLog.objects.create(
+                user=request.user, organization_id=organization_id, action='CREATE',
+                resource='professional_license', resource_id=str(professional_license.pk),
+                metadata={'license_number': professional_license.license_number},
             )
         
         # Return user with temp password if generated
@@ -616,14 +834,13 @@ class UserOnboardSerializer(serializers.Serializer):
         return result
 
 
-class UserLookupSerializer(serializers.Serializer):
-    """Serializer for user lookup by email or national ID."""
-    
-    query = serializers.CharField(max_length=255)
-    
-    def validate_query(self, value):
-        # Exact match only
-        return value.strip()
+class UserLookupSerializer(serializers.ModelSerializer):
+    """Minimal safe identity payload used before linking a membership."""
+
+    class Meta:
+        model = User
+        fields = ['id', 'username', 'email', 'full_name', 'national_id', 'is_active', 'deleted_at']
+        read_only_fields = fields
 
 
 class UserStatusSerializer(serializers.ModelSerializer):
@@ -631,7 +848,18 @@ class UserStatusSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = User
-        fields = ['full_name', 'email', 'is_active', 'default_department']
+        fields = ['full_name', 'email', 'is_active', 'default_department', 'national_id', 'deleted_at']
+
+    def validate_national_id(self, value):
+        value = (value or '').strip() or None
+        if value and User.all_objects.filter(national_id=value).exclude(pk=self.instance.pk).exists():
+            raise serializers.ValidationError('الرقم الوطني مستخدم بالفعل.')
+        return value
+
+    def update(self, instance, validated_data):
+        if validated_data.get('deleted_at') is not None:
+            validated_data['is_active'] = False
+        return super().update(instance, validated_data)
     
     def validate_email(self, value):
         if User.objects.filter(email=value).exclude(pk=self.instance.pk).exists():
