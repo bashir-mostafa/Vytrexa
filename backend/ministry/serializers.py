@@ -86,6 +86,7 @@ class OrganizationSummarySerializer(serializers.ModelSerializer):
         fields = [
             'id',
             'name',
+            'governorate',
             'org_type',
             'parent_id',
             'parent_name',
@@ -106,6 +107,7 @@ class ProfessionalLicenseSerializer(serializers.ModelSerializer):
     user_email = serializers.EmailField(source='user.email', read_only=True)
     organization_id = serializers.SerializerMethodField()
     organization_name = serializers.SerializerMethodField()
+    governorate = serializers.SerializerMethodField()
     department_id = serializers.IntegerField(read_only=True, allow_null=True)
     department_name = serializers.CharField(source='department.name', read_only=True, allow_null=True)
     status = serializers.SerializerMethodField()
@@ -121,6 +123,7 @@ class ProfessionalLicenseSerializer(serializers.ModelSerializer):
             'user_email',
             'organization_id',
             'organization_name',
+            'governorate',
             'department_id',
             'department_name',
             'license_number',
@@ -140,6 +143,10 @@ class ProfessionalLicenseSerializer(serializers.ModelSerializer):
     def get_organization_name(self, license_record):
         organization = license_record.organization or license_record.user.organization
         return organization.name if organization else None
+
+    def get_governorate(self, license_record):
+        organization = license_record.organization or license_record.user.organization
+        return organization.governorate if organization else ''
 
     def get_status(self, license_record):
         if license_record.expires_at < timezone.localdate() and license_record.status == 'active':

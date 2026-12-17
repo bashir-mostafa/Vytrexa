@@ -1,3 +1,4 @@
+from tests.rls_fixtures import create_fixture_department, execute_as_fixture_admin
 import json
 from uuid import uuid4
 
@@ -14,12 +15,10 @@ pytestmark = pytest.mark.django_db
 
 def create_organization(name, org_type='clinic', enabled_modules=None):
     with connection.cursor() as cursor:
-        cursor.execute(
-            """
-            INSERT INTO organization
-                (name, org_type, enabled_modules, is_active, deleted_at, created_at, updated_at)
-            VALUES (%s, %s, %s::jsonb, true, NULL, NOW(), NOW())
-            """,
+        execute_as_fixture_admin(cursor,
+            """INSERT INTO organization
+               (name, org_type, enabled_modules, is_active, deleted_at, created_at, updated_at)
+               VALUES (%s, %s, %s::jsonb, true, NULL, NOW(), NOW())""",
             [name, org_type, json.dumps(enabled_modules or {})],
         )
         cursor.execute("SELECT currval(pg_get_serial_sequence('organization', 'id'))")
@@ -77,7 +76,7 @@ def test_user_can_list_and_switch_between_member_organizations():
             is_primary=organization.pk == first.pk,
         )
     set_rls_tenant(first.pk)
-    Department.objects.create(
+    create_fixture_department(
         organization=first,
         name='Portal Primary Care',
         code=f'PC-{suffix[:8]}',
@@ -111,7 +110,7 @@ def test_user_can_list_and_switch_between_member_organizations():
     assert profile.data['membership_id'] is not None
 
 
-def test_ministry_staff_can_choose_an_active_tenant_without_membership():
+def test_ministry_staff_without_scope_cannot_switch_to_a_facility():
     set_current_tenant_id(None)
     set_current_user_id(None)
     suffix = uuid4().hex
@@ -135,22 +134,17 @@ def test_ministry_staff_can_choose_an_active_tenant_without_membership():
     login(client, user, 'ministry-password-123')
     organizations = client.get('/api/core/organizations/')
     assert organizations.status_code == 200
-    assert {item['id'] for item in organizations.data} >= {first.pk, second.pk}
+    assert organizations.data == []
 
     switched = client.post(
         '/api/auth/switch-org/',
         {'organization_id': second.pk},
         format='json',
     )
-    assert switched.status_code == 200, switched.data
-    client.credentials(HTTP_AUTHORIZATION=f"Bearer {switched.data['access']}")
-    profile = client.post('/api/auth/me/')
-
-    assert profile.status_code == 200
-    assert profile.data['active_organization_id'] == second.pk
+    assert switched.status_code == 403
 
 
-def test_ministry_staff_can_list_memberships_within_rls_scope():
+def test_ministry_staff_cannot_use_clinic_membership_endpoint():
     set_current_tenant_id(None)
     set_current_user_id(None)
     suffix = uuid4().hex
@@ -187,8 +181,7 @@ def test_ministry_staff_can_list_memberships_within_rls_scope():
     login(client, admin, 'ministry-membership-password-123')
     response = client.get('/api/auth/memberships/')
 
-    assert response.status_code == 200, response.data
-    assert [item['id'] for item in response.data] == [membership_a.pk]
+    assert response.status_code == 403
 
 
 def test_membership_groups_can_be_edited_and_memberships_are_soft_deleted():
@@ -213,7 +206,10 @@ def test_membership_groups_can_be_edited_and_memberships_are_soft_deleted():
     Membership.objects.create(
         user=admin,
         organization=organization,
-        extra_permissions={'memberships.manage': True},
+        extra_permissions={
+            'memberships.manage': True, 'patients.view': True,
+            'clinical.view': True, 'clinical.update': True,
+        },
     )
     membership = Membership.objects.create(
         user=target_user,
@@ -304,7 +300,8 @@ def test_organization_user_can_list_only_active_tenant_memberships():
     response = client.get('/api/auth/memberships/')
 
     assert response.status_code == 200, response.data
-    assert {item['id'] for item in response.data} == {
+    rows = response.data['results'] if isinstance(response.data, dict) else response.data
+    assert {item['id'] for item in rows} == {
         membership_a.pk,
         user.memberships.get(organization=organization_a).pk,
     }

@@ -22,7 +22,7 @@ from accounts.serializers import (
 )
 from accounts.permissions import IsModuleEnabled, HasOrgPermission
 from core.models import Organization, Department
-from core.context import get_current_tenant_id, get_is_ministry_staff, set_current_tenant_id
+from core.context import get_current_tenant_id, get_is_ministry_staff, set_current_tenant_id, set_current_user_id
 import hashlib
 import secrets
 import string
@@ -37,8 +37,18 @@ class CustomTokenObtainPairView(TokenObtainPairView):
         serializer = UserLoginSerializer(data=request.data, context={'request': request})
         serializer.is_valid(raise_exception=True)
         user = serializer.validated_data['user']
-        set_current_tenant_id(user.organization_id)
+        # Membership discovery during login must use the authenticated identity.
+        set_current_user_id(user.pk)
+        membership = None
+        active_organization_id = user.organization_id
+        if not user.is_ministry_staff:
+            membership = user.memberships.filter(is_active=True, deleted_at__isnull=True, is_primary=True).first() or user.memberships.filter(is_active=True, deleted_at__isnull=True).first()
+            active_organization_id = membership.organization_id if membership else user.organization_id
+        set_current_tenant_id(active_organization_id)
         refresh = TokenObtainPairSerializer.get_token(user)
+        if active_organization_id is not None and not user.is_ministry_staff:
+            refresh['org_id'] = active_organization_id
+            refresh['membership_id'] = membership.pk if membership else None
         access = refresh.access_token
 
         with transaction.atomic():
@@ -53,7 +63,8 @@ class CustomTokenObtainPairView(TokenObtainPairView):
         return Response({
             'access': str(access),
             'refresh': str(refresh),
-            'user': UserSerializer(user).data
+            'user': UserSerializer(user).data,
+            'active_organization_id': active_organization_id,
         })
 
 
@@ -134,6 +145,11 @@ def switch_org_view(request):
             {'error': 'Organization not found or inactive'},
             status=status.HTTP_400_BAD_REQUEST
         )
+    if user.is_ministry_staff and not user.is_superuser:
+        from accounts.governorate_access import allowed_governorates
+        allowed = allowed_governorates(user, 'facilities.view')
+        if organization.governorate not in allowed:
+            return Response({'error': 'لا تملك صلاحية هذه المحافظة.'}, status=status.HTTP_403_FORBIDDEN)
     
     # Superusers and ministry staff can switch to any active organization
     # Get the membership for this org

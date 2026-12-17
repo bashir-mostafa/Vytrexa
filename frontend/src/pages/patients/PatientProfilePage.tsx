@@ -1,3 +1,4 @@
+import { ModernSelect } from '../../components/ModernSelect'
 import { CheckCircle2, FileCheck2, HeartPulse, KeyRound, Link2, Pencil, ShieldAlert, Unlink, UserRound } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { useParams } from 'react-router-dom'
@@ -179,6 +180,7 @@ export function PatientProfilePage() {
         patient: patientId,
         granted_to_org: targetOrganization,
         scope: selectedScopes,
+        authorization_reference: String(formData.get('authorization_reference') ?? '').trim(),
         expires_at: expiryValue ? new Date(expiryValue).toISOString() : null,
       })
       setShowConsentModal(false)
@@ -212,6 +214,7 @@ export function PatientProfilePage() {
         `/api/patients/access-requests/${reviewingRequest.id}/approve/`,
         {
           scope: selectedScopes,
+          authorization_reference: String(formData.get('authorization_reference') ?? '').trim(),
           expires_at: expiryValue ? new Date(expiryValue).toISOString() : null,
         },
       )
@@ -359,7 +362,7 @@ export function PatientProfilePage() {
           <div className="flex flex-wrap gap-2">
             {canEditPatient && <SecondaryButton onClick={startEditingPatient}><Pencil size={15} />تعديل البيانات</SecondaryButton>}
             {canCreateRequest && <SecondaryButton onClick={() => setShowRequestModal(true)}><Link2 size={16} /> طلب الوصول</SecondaryButton>}
-            {canManageConsents && hasLocalLink && <SecondaryButton onClick={() => {
+            {canManageConsents && hasLocalLink && !patient?.has_portal_account && <SecondaryButton onClick={() => {
               setActionError('')
               setShowConsentModal(true)
             }}><FileCheck2 size={16} /> منح الموافقة</SecondaryButton>}
@@ -436,9 +439,9 @@ export function PatientProfilePage() {
             <div className="flex flex-wrap items-end gap-3">
               <label className="block min-w-56">
                 <span className="mb-1.5 block text-sm font-semibold text-slate-700">نطاق الوصول المطلوب</span>
-                <select value={verificationScope} onChange={(event) => setVerificationScope(event.target.value)} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
+                <ModernSelect value={verificationScope} onChange={(event) => setVerificationScope(event.target.value)} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
                   {accessScopes.map(([scope, label]) => <option key={scope} value={scope}>{label}</option>)}
-                </select>
+                </ModernSelect>
               </label>
               <PrimaryButton disabled={isVerifying} onClick={() => void verifyConsent()}>{isVerifying ? 'جارٍ التحقق…' : 'التحقق من الموافقة النشطة'}</PrimaryButton>
               {verification && (
@@ -462,7 +465,7 @@ export function PatientProfilePage() {
           ) : (
             <div className="space-y-3">
               {patientRequests.map((request) => {
-                const canReview = canApproveRequests && hasLocalLink && request.status === 'pending'
+                const canReview = canApproveRequests && hasLocalLink && !patient?.has_portal_account && request.status === 'pending'
                 const requestExpired = request.status === 'pending' && isExpired(request.expires_at, now)
                 return (
                   <article key={request.id} className="rounded-xl border border-slate-200 p-4">
@@ -473,6 +476,7 @@ export function PatientProfilePage() {
                           <StatusBadge value={requestExpired ? 'expired' : request.status} />
                         </div>
                         <p className="mt-1 text-sm leading-6 text-slate-600">{request.reason}</p>
+                        {patient?.has_portal_account && request.status === 'pending' && <p className="mt-1 text-xs text-teal-700">بانتظار قرار المريض من بوابته.</p>}
                         <p className="mt-1 text-xs text-slate-400">تاريخ الطلب {formatDateTime(request.created_at)} · المستخدم رقم {request.requested_by}</p>
                       </div>
                       {canReview && (
@@ -584,13 +588,17 @@ export function PatientProfilePage() {
             <p className="text-sm leading-6 text-slate-600">لا يمكن منح الموافقة إلا من منشأة لديها ربط نشط بالمريض. حدد السجلات اللازمة للرعاية فقط.</p>
             <label className="block">
               <span className="mb-1.5 block text-sm font-semibold text-slate-700">منح الوصول إلى المنشأة</span>
-              <select name="granted_to_org" required defaultValue="" className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
+              <ModernSelect name="granted_to_org" required defaultValue="" className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
                 <option value="" disabled>اختر منشأة</option>
                 {otherOrganizations.map((organization) => <option key={organization.id} value={organization.id}>{organization.name}</option>)}
-              </select>
+              </ModernSelect>
               {otherOrganizations.length === 0 && <span className="mt-1 block text-xs text-amber-700">لا توجد منشآت أخرى متاحة لهذا الحساب.</span>}
             </label>
             <ScopeChecklist />
+            <label className="block">
+              <span className="mb-1.5 block text-sm font-semibold text-slate-700">مرجع موافقة المريض الموثقة</span>
+              <input name="authorization_reference" required maxLength={255} className="h-11 w-full rounded-xl border border-slate-200 px-3 text-sm" />
+            </label>
             <label className="block">
               <span className="mb-1.5 block text-sm font-semibold text-slate-700">تاريخ الانتهاء (اختياري)</span>
               <input name="expires_at" type="datetime-local" className="h-11 w-full rounded-xl border border-slate-200 px-3 text-sm" />
@@ -608,7 +616,11 @@ export function PatientProfilePage() {
           <form className="space-y-5" onSubmit={(event) => void handleApproveRequest(event)}>
             <div className="rounded-xl bg-slate-50 p-4 text-sm leading-6 text-slate-700">{reviewingRequest.reason}</div>
             <p className="text-sm text-slate-600">تؤدي الموافقة إلى إنشاء إذن محدد النطاق للمنشأة الطالبة.</p>
-            <ScopeChecklist />
+            <ScopeChecklist allowed={reviewingRequest.requested_scope} />
+            <label className="block">
+              <span className="mb-1.5 block text-sm font-semibold text-slate-700">مرجع موافقة المريض الموثقة</span>
+              <input name="authorization_reference" required maxLength={255} className="h-11 w-full rounded-xl border border-slate-200 px-3 text-sm" />
+            </label>
             <label className="block">
               <span className="mb-1.5 block text-sm font-semibold text-slate-700">انتهاء الموافقة (اختياري)</span>
               <input name="expires_at" type="datetime-local" className="h-11 w-full rounded-xl border border-slate-200 px-3 text-sm" />
@@ -630,15 +642,15 @@ export function PatientProfilePage() {
             <EditField label="رقم الهاتف" value={editForm.phone} onChange={(value) => setEditForm({ ...editForm, phone: value })} />
             <label className="block">
               <span className="mb-1.5 block text-sm font-semibold text-slate-700">الجنس</span>
-              <select value={editForm.gender} onChange={(event) => setEditForm({ ...editForm, gender: event.target.value })} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
+              <ModernSelect value={editForm.gender} onChange={(event) => setEditForm({ ...editForm, gender: event.target.value })} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
                 <option value="">غير محدد</option><option value="female">أنثى</option><option value="male">ذكر</option><option value="other">أخرى</option>
-              </select>
+              </ModernSelect>
             </label>
             <label className="block">
               <span className="mb-1.5 block text-sm font-semibold text-slate-700">فصيلة الدم</span>
-              <select value={editForm.blood_type} onChange={(event) => setEditForm({ ...editForm, blood_type: event.target.value })} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
+              <ModernSelect value={editForm.blood_type} onChange={(event) => setEditForm({ ...editForm, blood_type: event.target.value })} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
                 <option value="">غير محددة</option>{['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map((value) => <option key={value} value={value}>{value}</option>)}
-              </select>
+              </ModernSelect>
             </label>
             <EditField label="الحساسية (افصل بينها بفواصل)" value={editForm.allergies} onChange={(value) => setEditForm({ ...editForm, allergies: value })} />
             <EditField label="الأمراض المزمنة (افصل بينها بفواصل)" value={editForm.chronic_conditions} onChange={(value) => setEditForm({ ...editForm, chronic_conditions: value })} />
@@ -720,12 +732,12 @@ function TagList({ values, empty }: { values: string[]; empty: string }) {
   )
 }
 
-function ScopeChecklist() {
+function ScopeChecklist({ allowed }: { allowed?: Record<string, boolean> }) {
   return (
     <fieldset>
       <legend className="mb-2 text-sm font-semibold text-slate-700">نطاق الوصول</legend>
       <div className="grid gap-2 sm:grid-cols-2">
-        {accessScopes.map(([scope, label]) => (
+        {accessScopes.filter(([scope]) => !allowed || Object.keys(allowed).length === 0 || allowed[scope]).map(([scope, label]) => (
           <label key={scope} className="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2.5 text-sm text-slate-700">
             <input name={`scope-${scope}`} type="checkbox" className="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600" />
             {label}

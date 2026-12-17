@@ -39,6 +39,10 @@ class MasterPatient(models.Model):
     birth_place = models.CharField(max_length=150, blank=True, default='')
     gender = models.CharField(max_length=10, blank=True, default='')
     phone = models.CharField(max_length=50, blank=True, default='')
+    portal_user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='national_patient_identity', db_column='portal_user_id',
+    )
     blood_type = models.CharField(max_length=3, blank=True, default='')
     allergies = models.JSONField(default=list, blank=True)
     chronic_conditions = models.JSONField(default=list, blank=True)
@@ -207,6 +211,9 @@ class AccessRequest(models.Model):
         related_name='patient_access_requests',
     )
     reason = models.TextField()
+    requested_scope = models.JSONField(default=dict, blank=True)
+    requesting_org_name = models.CharField(max_length=255, blank=True, default='')
+    requested_expires_at = models.DateTimeField(null=True, blank=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_PENDING)
     expires_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -262,6 +269,12 @@ class Consent(models.Model):
         related_name='patient_consents_granted',
     )
     scope = models.JSONField(default=dict)
+    granted_to_org_name = models.CharField(max_length=255, blank=True, default='')
+    access_request = models.ForeignKey(
+        AccessRequest, on_delete=models.PROTECT, null=True, blank=True, related_name='consents',
+    )
+    authorization_method = models.CharField(max_length=20, default='legacy')
+    authorization_reference = models.CharField(max_length=255, blank=True, default='')
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_ACTIVE)
     granted_at = models.DateTimeField(default=timezone.now)
     expires_at = models.DateTimeField(null=True, blank=True)
@@ -321,3 +334,36 @@ class EmergencyAccess(models.Model):
     @property
     def is_valid(self):
         return self.revoked_at is None and self.expires_at > timezone.now()
+
+
+class PatientAccessEvent(models.Model):
+    patient = models.ForeignKey(MasterPatient, on_delete=models.PROTECT, related_name='access_events')
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT, related_name='patient_access_events')
+    organization_name = models.CharField(max_length=255)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='patient_access_events')
+    resource = models.CharField(max_length=40)
+    operation = models.CharField(max_length=10)
+    access_basis = models.CharField(max_length=20)
+    reason = models.TextField(blank=True, default='')
+    occurred_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        db_table = 'patient_access_event'
+        ordering = ['-occurred_at', '-id']
+        indexes = [models.Index(fields=['patient', '-occurred_at'], name='idx_patient_access_time')]
+
+
+class PatientAccessNotification(models.Model):
+    patient = models.ForeignKey(MasterPatient, on_delete=models.PROTECT, related_name='access_notifications')
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT, related_name='patient_access_notifications')
+    first_event = models.ForeignKey(PatientAccessEvent, on_delete=models.PROTECT, related_name='notifications')
+    created_at = models.DateTimeField(default=timezone.now)
+    read_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = 'patient_access_notification'
+        ordering = ['-created_at', '-id']
+        constraints = [
+            models.UniqueConstraint(fields=['patient', 'organization'], name='uq_patient_access_notice_org'),
+        ]
+        indexes = [models.Index(fields=['patient', 'read_at'], name='idx_patient_notice_unread')]

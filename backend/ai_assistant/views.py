@@ -15,6 +15,7 @@ from clinical.access import accessible_patient_ids, current_tenant_id
 from clinical.models import Diagnosis, Encounter, Prescription
 from core.context import get_current_tenant_id
 from diagnostics.models import LabResult
+from patients.access_history import record_patient_reads
 
 
 ADVISORY_DISCLAIMER = (
@@ -104,6 +105,10 @@ class EncounterSummaryView(APIView):
             resource_id=str(encounter.pk),
             metadata={'encounter_id': encounter.pk},
         )
+        record_patient_reads(request, [patient_id], 'ai_summary', 'encounters', 'summarize')
+        for field in ('diagnoses', 'prescriptions', 'lab_results'):
+            if clinical_data[field]:
+                record_patient_reads(request, [patient_id], 'ai_summary', field, 'summarize')
 
         prompt = (
             'Create a concise, factual clinical encounter summary using only the '

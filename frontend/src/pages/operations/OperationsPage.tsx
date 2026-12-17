@@ -1,3 +1,5 @@
+import { ModernSelect } from '../../components/ModernSelect'
+import { Link } from 'react-router-dom'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Ban, BedDouble, CalendarDays, CircleDollarSign, Pencil, Plus, Trash2, UserRoundCheck } from 'lucide-react'
 import { apiClient, getApiErrorMessage } from '../../api/client'
@@ -25,7 +27,7 @@ interface Appointment {
   provider: number | null
   appointment_date: string
   queue_number: number
-  status: 'scheduled' | 'checked_in' | 'in_progress' | 'completed' | 'cancelled'
+  status: 'scheduled' | 'checked_in' | 'in_progress' | 'completed' | 'cancelled' | 'no_show'
   reason: string
   deleted_at: string | null
 }
@@ -92,7 +94,12 @@ const appointmentStatuses: Appointment['status'][] = [
   'in_progress',
   'completed',
   'cancelled',
+  'no_show',
 ]
+const nextAppointmentStatuses: Record<Appointment['status'], Appointment['status'][]> = {
+  scheduled: ['checked_in', 'cancelled', 'no_show'], checked_in: ['in_progress', 'cancelled'],
+  in_progress: ['completed'], completed: [], cancelled: [], no_show: [],
+}
 
 type EditableOperation =
   | { kind: 'appointment'; id: number }
@@ -422,11 +429,13 @@ export function OperationsPage() {
     }
 
   async function dischargeAdmission(id: number) {
+    const summary = window.prompt('أدخل ملخص الخروج السريري')
+    if (!summary?.trim()) return
     setSaving(true)
     setActionError('')
     setSuccess('')
     try {
-      await apiClient.post(`/api/operations/bed-admissions/${id}/discharge/`)
+      await apiClient.post(`/api/operations/bed-admissions/${id}/discharge/`, { summary: summary.trim() })
       setSuccess('تم إنهاء الإدخال وإخلاء السرير.')
       await loadData()
     } catch (error) {
@@ -457,7 +466,8 @@ export function OperationsPage() {
       {loading && <p className="text-sm text-slate-500">جارٍ تحميل عمليات المنشأة…</p>}
 
       {canViewAppointments && (
-        <Panel title="قائمة انتظار المواعيد" description="تُخصص أرقام الانتظار لكل منشأة وقسم وتاريخ موعد على حدة.">
+        <Panel title="قائمة انتظار المواعيد" description="تُخصص أرقام الانتظار لكل منشأة وقسم وتاريخ موعد على حدة."
+          action={<Link to="/reception" className="text-sm font-semibold text-teal-700">فتح شاشة الاستقبال</Link>}>
           <div className="mb-4 grid gap-3 sm:grid-cols-2">
             <TextField label="تاريخ قائمة الانتظار" type="date" value={queueDate} onChange={setQueueDate} />
             <SelectField label="تصفية حسب القسم" value={queueDepartment} onChange={setQueueDepartment} options={departments.map((item) => [String(item.id), item.name])} />
@@ -490,8 +500,8 @@ export function OperationsPage() {
                       <td className="whitespace-nowrap px-3 py-3">
                         {canManageAppointments ? (
                           <div className="flex items-center gap-2">
-                            {item.status !== 'completed' && item.status !== 'cancelled'
-                              ? <select disabled={saving} value={item.status} onChange={(event) => {
+                            {nextAppointmentStatuses[item.status].length > 0
+                              ? <ModernSelect disabled={saving} value={item.status} onChange={(event) => {
                                   const nextStatus = event.target.value as Appointment['status']
                                   if (nextStatus === 'completed') {
                                     requestConfirmation(`سيتم إكمال الموعد رقم ${item.id} وإغلاقه.`, 'تأكيد الإكمال', () => updateAppointmentStatus(item.id, nextStatus))
@@ -499,11 +509,11 @@ export function OperationsPage() {
                                     void updateAppointmentStatus(item.id, nextStatus)
                                   }
                                 }} className="h-9 rounded-lg border border-slate-200 bg-white px-2 text-xs">
-                                  {appointmentStatuses.filter((status) => status !== 'cancelled').map((status) => <option key={status} value={status}>{getStatusLabel(status)}</option>)}
-                                </select>
+                                  {appointmentStatuses.filter((status) => status === item.status || nextAppointmentStatuses[item.status].includes(status)).map((status) => <option key={status} value={status}>{getStatusLabel(status)}</option>)}
+                                </ModernSelect>
                               : <StatusBadge value={item.status} />}
-                            {item.status !== 'completed' && item.status !== 'cancelled' && <SecondaryButton disabled={saving} onClick={() => startEditingAppointment(item)}><Pencil size={14} />تعديل</SecondaryButton>}
-                            {item.status !== 'completed' && item.status !== 'cancelled' && <SecondaryButton disabled={saving} onClick={() => requestConfirmation(`هل تريد إلغاء الموعد رقم ${item.id}؟`, 'تأكيد الإلغاء', () => updateAppointmentStatus(item.id, 'cancelled'))} className="text-rose-700"><Ban size={14} />إلغاء</SecondaryButton>}
+                            {item.status === 'scheduled' && <SecondaryButton disabled={saving} onClick={() => startEditingAppointment(item)}><Pencil size={14} />تعديل</SecondaryButton>}
+                            {nextAppointmentStatuses[item.status].includes('cancelled') && <SecondaryButton disabled={saving} onClick={() => requestConfirmation(`هل تريد إلغاء الموعد رقم ${item.id}؟`, 'تأكيد الإلغاء', () => updateAppointmentStatus(item.id, 'cancelled'))} className="text-rose-700"><Ban size={14} />إلغاء</SecondaryButton>}
                             {(item.status === 'scheduled' || item.status === 'cancelled') && <SecondaryButton disabled={saving} onClick={() => requestConfirmation(`سيُحذف الموعد رقم ${item.id} من العرض، مع الاحتفاظ بأثره في سجل التدقيق.`, 'حذف الموعد', () => removeRecord('/api/operations/appointments', item.id, 'تم حذف الموعد من العرض.'))} className="text-rose-700"><Trash2 size={14} />حذف</SecondaryButton>}
                           </div>
                         ) : <StatusBadge value={item.status} />}
@@ -735,10 +745,10 @@ function SelectField({
   return (
     <label className="block">
       <span className="mb-1.5 block text-xs font-semibold text-slate-600">{label}</span>
-      <select required={required} value={value} onChange={(event) => onChange(event.target.value)} className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm">
+      <ModernSelect required={required} value={value} onChange={(event) => onChange(event.target.value)} className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm">
         <option value="">اختر</option>
         {options.map(([optionValue, optionLabel]) => <option key={optionValue} value={optionValue}>{optionLabel}</option>)}
-      </select>
+      </ModernSelect>
     </label>
   )
 }

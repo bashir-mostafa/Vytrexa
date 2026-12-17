@@ -1,3 +1,4 @@
+import { ModernSelect } from '../../components/ModernSelect'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Boxes, PackagePlus, Pencil, Pill, Trash2 } from 'lucide-react'
 import { apiClient, getApiErrorMessage } from '../../api/client'
@@ -13,12 +14,12 @@ import {
   SuccessAlert,
 } from '../../components/OperationalUI'
 import { useAuth } from '../../context/AuthContext'
-import type { Prescription } from '../../types/clinical'
 import { formatDate, formatDateTime } from '../../utils/format'
 
 interface MedicationDispense {
   id: number
   prescription: number
+  medication_name: string
   patient: number
   quantity_dispensed: number
   batch_number: string | null
@@ -38,11 +39,32 @@ interface MedicationStock {
   deleted_at: string | null
 }
 
+interface WorklistPrescription {
+  id: number
+  patient: number
+  medication_name: string
+  quantity_prescribed: number | null
+  dispensed_quantity: number
+  remaining_quantity: number | null
+}
+
+interface WorklistPage {
+  count: number
+  next: string | null
+  previous: string | null
+  results: WorklistPrescription[]
+}
+
 export function PharmacyPage() {
   const { hasPermission } = useAuth()
   const canDispense = hasPermission('pharmacy.dispense')
   const canManageStock = hasPermission('operations.stock.manage')
-  const [prescriptions, setPrescriptions] = useState<Prescription[]>([])
+  const canViewStock = canManageStock || hasPermission('operations.stock.view')
+  const [prescriptions, setPrescriptions] = useState<WorklistPrescription[]>([])
+  const [worklistPage, setWorklistPage] = useState(1)
+  const [worklistCount, setWorklistCount] = useState(0)
+  const [searchInput, setSearchInput] = useState('')
+  const [worklistSearch, setWorklistSearch] = useState('')
   const [dispenses, setDispenses] = useState<MedicationDispense[]>([])
   const [stock, setStock] = useState<MedicationStock[]>([])
   const [loading, setLoading] = useState(true)
@@ -73,12 +95,13 @@ export function PharmacyPage() {
     setStockError('')
     const errors: string[] = []
     const [prescriptionResult, dispenseResult, stockResult] = await Promise.allSettled([
-      apiClient.get<Prescription[]>('/api/clinical/prescriptions/'),
+      apiClient.get<WorklistPage>('/api/pharmacy/dispenses/worklist/', { params: { page: worklistPage, search: worklistSearch } }),
       apiClient.get<MedicationDispense[]>('/api/pharmacy/dispenses/'),
-      apiClient.get<MedicationStock[]>('/api/operations/medication-stock/'),
+      canViewStock ? apiClient.get<MedicationStock[]>('/api/pharmacy/stock/') : Promise.resolve({ data: [] as MedicationStock[] }),
     ])
     if (prescriptionResult.status === 'fulfilled') {
-      setPrescriptions(prescriptionResult.value.data.filter((item) => item.deleted_at === null))
+      setPrescriptions(prescriptionResult.value.data.results)
+      setWorklistCount(prescriptionResult.value.data.count)
     } else {
       errors.push(getApiErrorMessage(prescriptionResult.reason))
     }
@@ -94,13 +117,13 @@ export function PharmacyPage() {
     }
     setLoadError(errors.join(' '))
     setLoading(false)
-  }, [])
+  }, [worklistPage, worklistSearch, canViewStock])
 
   useEffect(() => {
     void loadData()
   }, [loadData])
 
-  const eligiblePrescriptions = prescriptions.filter((item) => item.status === 'active')
+  const eligiblePrescriptions = prescriptions.filter((item) => (item.remaining_quantity ?? 0) > 0)
 
   async function submitDispense(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -138,11 +161,11 @@ export function PharmacyPage() {
         expiry_date: stockForm.expiry_date,
       }
       if (editingStock) {
-        await apiClient.patch(`/api/operations/medication-stock/${editingStock.id}/`, payload)
+        await apiClient.patch(`/api/pharmacy/stock/${editingStock.id}/`, payload)
         setEditingStock(null)
         setSuccess('تم تحديث دفعة المخزون.')
       } else {
-        await apiClient.post('/api/operations/medication-stock/', payload)
+        await apiClient.post('/api/pharmacy/stock/', payload)
         setSuccess('تمت إضافة دفعة إلى مخزون الأدوية.')
       }
       setStockForm({ medication_name: '', batch_number: '', quantity_available: '', unit_price: '', expiry_date: '' })
@@ -172,7 +195,7 @@ export function PharmacyPage() {
     setActionError('')
     setSuccess('')
     try {
-      await apiClient.delete(`/api/operations/medication-stock/${deletingStock.id}/`)
+      await apiClient.delete(`/api/pharmacy/stock/${deletingStock.id}/`)
       setDeletingStock(null)
       setSuccess('تم حذف دفعة المخزون من العرض.')
       await loadData()
@@ -183,10 +206,7 @@ export function PharmacyPage() {
     }
   }
 
-  const dispenseRows = dispenses.map((dispense) => ({
-    ...dispense,
-    prescriptionRecord: prescriptions.find((item) => item.id === dispense.prescription),
-  }))
+  const dispenseRows = dispenses
   const today = new Date().toISOString().slice(0, 10)
   const soonDate = new Date()
   soonDate.setDate(soonDate.getDate() + 30)
@@ -206,13 +226,23 @@ export function PharmacyPage() {
 
       {canDispense && (
         <Panel title="صرف دواء" description="يمكن صرف الوصفات النشطة فقط. يتحقق الخادم من المخزون المتاح وتاريخ الصلاحية.">
+          <form className="mb-4 flex flex-wrap items-center gap-2" onSubmit={(event) => {
+            event.preventDefault(); setWorklistPage(1); setWorklistSearch(searchInput.trim())
+            setDispenseForm({ ...dispenseForm, prescription: '' })
+          }}>
+            <input aria-label="البحث عن دواء" placeholder="البحث باسم الدواء" value={searchInput} onChange={(event) => setSearchInput(event.target.value)} className="h-10 rounded-xl border border-slate-200 px-3 text-sm" />
+            <SecondaryButton type="submit">بحث</SecondaryButton>
+            <span className="text-xs text-slate-500">صفحة {worklistPage} · {worklistCount} وصفة</span>
+            <SecondaryButton disabled={worklistPage <= 1} onClick={() => { setWorklistPage(worklistPage - 1); setDispenseForm({ ...dispenseForm, prescription: '' }) }}>السابق</SecondaryButton>
+            <SecondaryButton disabled={worklistPage * 25 >= worklistCount} onClick={() => { setWorklistPage(worklistPage + 1); setDispenseForm({ ...dispenseForm, prescription: '' }) }}>التالي</SecondaryButton>
+          </form>
           <form className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" onSubmit={(event) => void submitDispense(event)}>
             <label className="block sm:col-span-2">
               <span className="mb-1.5 block text-sm font-semibold text-slate-700">الوصفة الطبية</span>
-              <select required value={dispenseForm.prescription} onChange={(event) => setDispenseForm({ ...dispenseForm, prescription: event.target.value })} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
+              <ModernSelect required value={dispenseForm.prescription} onChange={(event) => setDispenseForm({ ...dispenseForm, prescription: event.target.value })} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
                 <option value="">اختر وصفة طبية نشطة</option>
-                {eligiblePrescriptions.map((item) => <option key={item.id} value={item.id}>#{item.id} · {item.medication_name} · Patient #{item.patient}</option>)}
-              </select>
+                {eligiblePrescriptions.map((item) => <option key={item.id} value={item.id}>#{item.id} · {item.medication_name} · مريض #{item.patient} · المتبقي {item.remaining_quantity}</option>)}
+              </ModernSelect>
             </label>
             <label className="block">
               <span className="mb-1.5 block text-sm font-semibold text-slate-700">الكمية</span>
@@ -234,7 +264,7 @@ export function PharmacyPage() {
         </Panel>
       )}
 
-      <Panel title="مخزون الأدوية" description="تُعرض الدفعات مع كمياتها الحالية وتواريخ صلاحيتها.">
+      {canViewStock && <Panel title="مخزون الأدوية" description="تُعرض الدفعات مع كمياتها الحالية وتواريخ صلاحيتها.">
         {stockError && <div className="mb-4"><ErrorAlert>{stockError}</ErrorAlert></div>}
         {canManageStock && (
           <form className="mb-5 grid gap-3 rounded-xl bg-slate-50 p-4 sm:grid-cols-2 lg:grid-cols-5" onSubmit={(event) => void addStock(event)}>
@@ -276,7 +306,7 @@ export function PharmacyPage() {
           </div>
         )}
         {!canManageStock && <p className="mt-3 text-xs text-slate-500">تتطلب إضافة المخزون صلاحية <code>operations.stock.manage</code>.</p>}
-      </Panel>
+      </Panel>}
 
       <Panel title="عمليات الصرف الأخيرة">
         {loading ? (
@@ -288,7 +318,7 @@ export function PharmacyPage() {
             {dispenseRows.map((item) => (
               <article key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-4">
                 <div>
-                  <p className="font-semibold text-slate-800">{item.prescriptionRecord?.medication_name ?? `Prescription #${item.prescription}`}</p>
+                  <p className="font-semibold text-slate-800">{item.medication_name || `وصفة رقم ${item.prescription}`}</p>
                   <p className="mt-1 text-xs text-slate-500">المريض رقم {item.patient} · الكمية {item.quantity_dispensed}{item.batch_number ? ` · التشغيلة ${item.batch_number}` : ''} · {formatDateTime(item.dispensed_at)}</p>
                 </div>
                 <StatusBadge value={item.status} />

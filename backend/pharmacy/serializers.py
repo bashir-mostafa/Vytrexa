@@ -5,6 +5,7 @@ from pharmacy.models import MedicationDispense
 
 class MedicationDispenseSerializer(serializers.ModelSerializer):
     prescription = serializers.IntegerField(source='prescription_id')
+    medication_name = serializers.CharField(source='prescription.medication_name', read_only=True)
     quantity_dispensed = serializers.IntegerField(min_value=1)
 
     class Meta:
@@ -13,6 +14,7 @@ class MedicationDispenseSerializer(serializers.ModelSerializer):
             'id',
             'organization',
             'prescription',
+            'medication_name',
             'patient',
             'dispensed_by',
             'quantity_dispensed',
@@ -29,6 +31,7 @@ class MedicationDispenseSerializer(serializers.ModelSerializer):
             'organization',
             'patient',
             'dispensed_by',
+            'status',
             'dispensed_at',
             'deleted_at',
             'created_at',

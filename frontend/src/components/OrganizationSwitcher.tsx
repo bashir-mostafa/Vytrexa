@@ -1,16 +1,19 @@
+import { ModernSelect } from './ModernSelect'
 import { Building2, ChevronDown, Crown } from 'lucide-react'
+import { useFacilityTypeLabel } from '../hooks/useFacilityTypeLabel'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { getApiErrorMessage } from '../api/client'
 import { useAuth } from '../context/AuthContext'
-import { facilityTypeLabels } from '../utils/labels'
 
 export function OrganizationSwitcher() {
+  const getTypeLabel = useFacilityTypeLabel()
   const navigate = useNavigate()
   const {
     activeOrganization,
     active_organization_id,
     is_ministry_staff,
+    is_patient_portal,
     organizations,
     user,
     switchOrganization,
@@ -61,6 +64,12 @@ export function OrganizationSwitcher() {
   // still actionable.
   const canSwitch = switchableOrganizations.length > 0
 
+  if (is_patient_portal && !active_organization_id && !canSwitch && !is_ministry_staff) {
+    return <div className="flex min-h-11 items-center gap-2 rounded-xl border border-teal-100 bg-teal-50 px-3 text-sm font-semibold text-teal-900">
+      <Building2 size={17} aria-hidden="true" /> بوابة المريض
+    </div>
+  }
+
   if (ministryWithoutFacilityMembership && organizations.length === 0) {
     return (
       <div className="flex min-h-11 items-center gap-2 rounded-xl border border-indigo-100 bg-indigo-50 px-3 text-sm font-semibold text-indigo-900">
@@ -73,9 +82,9 @@ export function OrganizationSwitcher() {
   return (
     <div className="relative w-full min-w-0 max-w-[22rem]">
       <label className="sr-only" htmlFor="active-organization">المنشأة الحالية</label>
-      <div className="relative flex items-center">
+      <div className="organization-switcher relative flex items-center">
         <Building2 className="pointer-events-none absolute start-3 text-teal-700" size={17} aria-hidden="true" />
-        <select
+        <ModernSelect
           id="active-organization"
           value={active_organization_id ?? ''}
           disabled={!canSwitch || isSwitching || switchableOrganizations.length === 0}
@@ -88,13 +97,13 @@ export function OrganizationSwitcher() {
           )}
           {switchableOrganizations.map((organization) => (
             <option key={organization.id} value={organization.id}>
-              {organization.name} · {facilityTypeLabels[organization.org_type] ?? 'منشأة'}
+              {organization.name} · {getTypeLabel(organization.org_type)}
               {isSuperOrMinistry && organization.id !== active_organization_id && !activeMemberships.some(m => m.organization === organization.id) && (
                 <span className="ml-1"> (إشراف)</span>
               )}
             </option>
           ))}
-        </select>
+        </ModernSelect>
         {isSuperOrMinistry && active_organization_id && (
           <Crown className="pointer-events-none absolute start-8 top-1/2 -translate-y-1/2 text-amber-500" size={14} aria-label="وضع الإشراف" />
         )}
@@ -113,7 +122,7 @@ export function OrganizationSwitcher() {
       )}
       {activeOrganization && (
         <p className="mt-1 truncate ps-1 text-[11px] text-slate-500">
-          {facilityTypeLabels[activeOrganization.org_type] ?? 'منشأة'}
+          {getTypeLabel(activeOrganization.org_type)}
           {activeOrganization.is_primary ? ' · المنشأة الرئيسية' : ''}
           {isSuperOrMinistry && !activeMemberships.some(m => m.organization === activeOrganization.id) && (
             <span className="ml-1 text-amber-600">(إشراف)</span>

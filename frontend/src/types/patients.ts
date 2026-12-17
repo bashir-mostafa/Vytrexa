@@ -1,4 +1,5 @@
 export interface MasterPatient {
+  has_portal_account?: boolean
   id: number
   vytrexa_uid: string | null
   full_name: string
@@ -40,6 +41,8 @@ export interface MatchCandidate {
 }
 
 export interface AccessRequest {
+  requested_scope?: Record<string, boolean>
+  requested_expires_at?: string | null
   id: number
   patient: number
   requesting_org: number

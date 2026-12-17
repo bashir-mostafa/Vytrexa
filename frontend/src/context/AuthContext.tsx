@@ -30,9 +30,12 @@ interface AuthContextValue extends AuthState {
   logout: () => void
   switchOrganization: (organizationId: number | null) => Promise<void>
   hasPermission: (required: string | string[]) => boolean
+  hasGovernoratePermission: (permission: string, governorate?: string | null) => boolean
 }
 
 const emptyAuthState: AuthState = {
+  is_patient_portal: false,
+  governorate_permissions: {},
   accessToken: null,
   refreshToken: null,
   user: null,
@@ -67,6 +70,8 @@ function stateFromProfile(
 ): AuthState {
   const tokens = getTokens()
   return {
+    is_patient_portal: profile.is_patient_portal ?? false,
+    governorate_permissions: profile.governorate_permissions ?? {},
     accessToken: tokens.access ?? null,
     refreshToken: tokens.refresh ?? null,
     user: profile.user,
@@ -118,10 +123,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [hydrate])
 
   const login = useCallback(async (credentials: LoginCredentials) => {
-    const response = await apiClient.post<AuthTokens>('/api/auth/login/', credentials)
+    const response = await apiClient.post<AuthTokens & { active_organization_id?: number | null }>('/api/auth/login/', credentials)
     setTokens(response.data)
     try {
-      return await hydrate()
+      const state = await hydrate()
+      if (response.data.active_organization_id && state.active_organization_id !== response.data.active_organization_id) {
+        setAuth((previous) => ({ ...previous, active_organization_id: response.data.active_organization_id ?? null }))
+        return { ...state, active_organization_id: response.data.active_organization_id }
+      }
+      return state
     } catch (error) {
       clearTokens()
       setAuth(emptyAuthState)
@@ -159,7 +169,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Superusers bypass every permission check, even without an active
       // organization or membership (mirrors the backend HasOrgPermission).
       if (auth.is_superuser) return true
-      if (auth.is_ministry_staff) return true
+      if (auth.is_ministry_staff) {
+        const permissions = Array.isArray(required) ? required : [required]
+        return permissions.some((permission) => auth.permissions[permission] === true)
+      }
       const permissions = Array.isArray(required) ? required : [required]
       return permissions.some((permission) => auth.permissions[permission] === true)
     },
@@ -173,6 +186,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [auth.active_organization_id, auth.organizations],
   )
 
+  const hasGovernoratePermission = useCallback((permission: string, governorate?: string | null) => {
+    if (auth.is_superuser) return true
+    return Boolean(governorate && auth.governorate_permissions[governorate]?.[permission] === true)
+  }, [auth.is_superuser, auth.governorate_permissions])
+
   const value = useMemo<AuthContextValue>(
     () => ({
       ...auth,
@@ -184,8 +202,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       logout,
       switchOrganization,
       hasPermission,
+      hasGovernoratePermission,
     }),
-    [activeOrganization, auth, hasPermission, hydrate, isLoading, login, logout, switchOrganization],
+    [activeOrganization, auth, hasPermission, hasGovernoratePermission, hydrate, isLoading, login, logout, switchOrganization],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

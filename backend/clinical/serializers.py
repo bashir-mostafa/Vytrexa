@@ -4,6 +4,11 @@ from clinical.models import ClinicalOrder, Diagnosis, Encounter, Prescription
 from core.context import get_current_tenant_id
 
 
+class AppointmentEncounterSerializer(serializers.Serializer):
+    appointment = serializers.IntegerField(min_value=1)
+    encounter_type = serializers.ChoiceField(choices=Encounter.ENCOUNTER_TYPES, default='outpatient')
+
+
 def current_tenant_id(request):
     tenant_id = get_current_tenant_id()
     if tenant_id is None and request.user.is_authenticated:
@@ -18,6 +23,7 @@ class EncounterSerializer(serializers.ModelSerializer):
             'id',
             'organization',
             'department',
+            'appointment',
             'patient',
             'provider',
             'encounter_type',
@@ -35,6 +41,7 @@ class EncounterSerializer(serializers.ModelSerializer):
             'id',
             'organization',
             'provider',
+            'appointment',
             'deleted_at',
             'created_at',
             'updated_at',
@@ -100,6 +107,8 @@ class DiagnosisSerializer(EncounterChildSerializer):
 
 
 class PrescriptionSerializer(EncounterChildSerializer):
+    quantity_prescribed = serializers.IntegerField(min_value=1, required=True)
+
     class Meta:
         model = Prescription
         fields = [
@@ -112,6 +121,8 @@ class PrescriptionSerializer(EncounterChildSerializer):
             'dosage',
             'frequency',
             'duration_days',
+            'quantity_prescribed',
+            'assigned_organization',
             'instructions',
             'status',
             'deleted_at',
@@ -123,10 +134,17 @@ class PrescriptionSerializer(EncounterChildSerializer):
             'organization',
             'patient',
             'prescribed_by',
+            'assigned_organization',
             'deleted_at',
             'created_at',
             'updated_at',
         ]
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        if self.instance is None and attrs.get('status', 'active') != 'active':
+            raise serializers.ValidationError({'status': 'تبدأ الوصفة بحالة نشطة.'})
+        return attrs
 
 
 class ClinicalOrderSerializer(EncounterChildSerializer):
@@ -138,6 +156,7 @@ class ClinicalOrderSerializer(EncounterChildSerializer):
             'encounter',
             'patient',
             'ordered_by',
+            'assigned_organization',
             'order_type',
             'loinc_code',
             'test_name',
@@ -153,6 +172,7 @@ class ClinicalOrderSerializer(EncounterChildSerializer):
             'organization',
             'patient',
             'ordered_by',
+            'assigned_organization',
             'deleted_at',
             'created_at',
             'updated_at',
@@ -160,6 +180,8 @@ class ClinicalOrderSerializer(EncounterChildSerializer):
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
+        if self.instance is None and attrs.get('status', 'pending') != 'pending':
+            raise serializers.ValidationError({'status': 'يبدأ الطلب بحالة معلّق.'})
         order_type = attrs.get('order_type', getattr(self.instance, 'order_type', None))
         loinc_code = attrs.get('loinc_code', getattr(self.instance, 'loinc_code', None))
         if order_type == 'lab' and not loinc_code:

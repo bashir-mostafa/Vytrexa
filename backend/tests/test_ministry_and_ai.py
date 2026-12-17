@@ -1,3 +1,4 @@
+from tests.rls_fixtures import create_fixture_department, execute_as_fixture_admin
 import json
 from datetime import date
 from io import BytesIO
@@ -9,10 +10,11 @@ from django.db import connection
 from urllib.error import URLError
 from rest_framework.test import APIClient
 
-from accounts.models import AuditLog, Membership, ProfessionalLicense, User
+from accounts.models import AuditLog, Membership, MinistryGovernorateScope, ProfessionalLicense, User
+from accounts.governorate_access import SCOPE_PERMISSIONS
 from clinical.models import ClinicalOrder, Diagnosis, Encounter
 from core.context import set_current_tenant_id
-from core.models import Organization
+from core.models import Governorate, Organization
 from patients.models import MasterPatient, PatientLink
 from rest_framework_simplejwt.tokens import AccessToken
 
@@ -37,29 +39,12 @@ USER_PERMISSIONS = {
 
 
 def create_organization(name, org_type='hospital', enabled_modules=None, parent=None):
-    with connection.cursor() as cursor:
-        cursor.execute(
-            """
-            INSERT INTO organization
-                (name, org_type, parent_id, enabled_modules, is_active, deleted_at, created_at, updated_at)
-            VALUES (%s, %s, %s, %s::jsonb, true, NULL, NOW(), NOW())
-            """,
-            [
-                name,
-                org_type,
-                parent.pk if parent is not None else None,
-                json.dumps(MODULES if enabled_modules is None else enabled_modules),
-            ],
+    from tests.rls_fixtures import fixture_administrator
+    with fixture_administrator():
+        return Organization.objects.create(
+            name=name, org_type=org_type, parent=parent, governorate='دمشق',
+            enabled_modules=MODULES if enabled_modules is None else enabled_modules,
         )
-        cursor.execute("SELECT currval(pg_get_serial_sequence('organization', 'id'))")
-        organization_id = cursor.fetchone()[0]
-    return Organization(
-        id=organization_id,
-        name=name,
-        org_type=org_type,
-        parent=parent,
-        enabled_modules=MODULES if enabled_modules is None else enabled_modules,
-    )
 
 
 def create_user(organization, suffix, ministry=False):
@@ -71,6 +56,11 @@ def create_user(organization, suffix, ministry=False):
         organization=organization,
         is_ministry_staff=ministry,
     )
+    if ministry:
+        MinistryGovernorateScope.objects.create(
+            user=user, governorate=Governorate.objects.get(name='دمشق'),
+            permissions={permission: True for permission in SCOPE_PERMISSIONS},
+        )
     if organization is not None:
         Membership.objects.create(
             user=user,
@@ -197,7 +187,7 @@ def test_ministry_statistics_suppress_small_cells_and_show_counts(ministry_world
     if encounter is None:
         from core.models import Department
 
-        department = Department.all_objects.create(
+        department = create_fixture_department(
             organization=parent,
             name=f'Department {suffix}',
             code=f'DEP-{suffix[:8]}',
@@ -275,7 +265,7 @@ def test_ai_encounter_summary_audits_and_disclaims(ministry_world):
     set_current_tenant_id(organization.pk)
     from core.models import Department
 
-    department = Department.all_objects.create(
+    department = create_fixture_department(
         organization=organization,
         name=f'AI Department {suffix}',
         code=f'AI-{suffix[:8]}',
@@ -328,7 +318,7 @@ def test_ai_summary_denies_patient_without_link_or_consent(ministry_world):
     set_current_tenant_id(organization.pk)
     from core.models import Department
 
-    department = Department.all_objects.create(
+    department = create_fixture_department(
         organization=organization,
         name=f'No Link Department {suffix}',
         code=f'NL-{suffix[:8]}',
@@ -362,7 +352,7 @@ def test_ai_summary_returns_advisory_error_when_ollama_is_offline(ministry_world
     set_current_tenant_id(organization.pk)
     from core.models import Department
 
-    department = Department.all_objects.create(
+    department = create_fixture_department(
         organization=organization,
         name=f'Offline AI Department {suffix}',
         code=f'OFF-{suffix[:8]}',

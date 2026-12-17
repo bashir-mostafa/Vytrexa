@@ -1,3 +1,4 @@
+from tests.rls_fixtures import create_fixture_department, execute_as_fixture_admin
 import pytest
 from django.core.management import call_command
 from django.db import connection
@@ -33,7 +34,7 @@ class TestUserModel:
         with connection.cursor() as cursor:
             cursor.execute("DELETE FROM app_user WHERE email = %s", ["test@example.com"])
             cursor.execute("DELETE FROM organization WHERE name = %s", ["Test Org"])
-            cursor.execute("""
+            execute_as_fixture_admin(cursor,"""
                 INSERT INTO organization (name, org_type, enabled_modules, is_active, created_at, updated_at, deleted_at)
                 VALUES (%s, %s, %s, %s, NOW(), NOW(), NULL)
             """, ["Test Org", "hospital", "{}", True])
@@ -109,7 +110,7 @@ class TestProfessionalLicense:
         with connection.cursor() as cursor:
             cursor.execute("DELETE FROM app_user WHERE email = %s", ["doctor@example.com"])
             cursor.execute("DELETE FROM organization WHERE name = %s", ["Test Hospital"])
-            cursor.execute("""
+            execute_as_fixture_admin(cursor,"""
                 INSERT INTO organization (name, org_type, enabled_modules, is_active, created_at, updated_at, deleted_at)
                 VALUES (%s, %s, %s, %s, NOW(), NOW(), NULL)
             """, ["Test Hospital", "hospital", "{}", True])
@@ -152,7 +153,7 @@ class TestPermissionGroup:
         """Test creating a permission group."""
         with connection.cursor() as cursor:
             cursor.execute("DELETE FROM organization WHERE name = %s", ["Test Org"])
-            cursor.execute("""
+            execute_as_fixture_admin(cursor,"""
                 INSERT INTO organization (name, org_type, enabled_modules, is_active, created_at, updated_at, deleted_at)
                 VALUES (%s, %s, %s, %s, NOW(), NOW(), NULL)
             """, ["Test Org", "hospital", "{}", True])
@@ -197,7 +198,7 @@ class TestMembership:
         with connection.cursor() as cursor:
             cursor.execute("DELETE FROM app_user WHERE email = %s", ["member@example.com"])
             cursor.execute("DELETE FROM organization WHERE name = %s", ["Test Hospital"])
-            cursor.execute("""
+            execute_as_fixture_admin(cursor,"""
                 INSERT INTO organization (name, org_type, enabled_modules, is_active, created_at, updated_at, deleted_at)
                 VALUES (%s, %s, %s, %s, NOW(), NOW(), NULL)
             """, ["Test Hospital", "hospital", "{}", True])
@@ -249,7 +250,7 @@ class TestMembership:
         with connection.cursor() as cursor:
             cursor.execute("DELETE FROM app_user WHERE email = %s", ["nurse@example.com"])
             cursor.execute("DELETE FROM organization WHERE name = %s", ["Test Clinic"])
-            cursor.execute("""
+            execute_as_fixture_admin(cursor,"""
                 INSERT INTO organization (name, org_type, enabled_modules, is_active, created_at, updated_at, deleted_at)
                 VALUES (%s, %s, %s, %s, NOW(), NOW(), NULL)
             """, ["Test Clinic", "clinic", "{}", True])
@@ -310,7 +311,7 @@ class TestSession:
         with connection.cursor() as cursor:
             cursor.execute("DELETE FROM app_user WHERE email = %s", ["sessionuser@example.com"])
             cursor.execute("DELETE FROM organization WHERE name = %s", ["Test Org"])
-            cursor.execute("""
+            execute_as_fixture_admin(cursor,"""
                 INSERT INTO organization (name, org_type, enabled_modules, is_active, created_at, updated_at, deleted_at)
                 VALUES (%s, %s, %s, %s, NOW(), NOW(), NULL)
             """, ["Test Org", "hospital", "{}", True])
@@ -355,7 +356,7 @@ class TestAuditLog:
         with connection.cursor() as cursor:
             cursor.execute("DELETE FROM app_user WHERE email = %s", ["audit@example.com"])
             cursor.execute("DELETE FROM organization WHERE name = %s", ["Test Org"])
-            cursor.execute("""
+            execute_as_fixture_admin(cursor,"""
                 INSERT INTO organization (name, org_type, enabled_modules, is_active, created_at, updated_at, deleted_at)
                 VALUES (%s, %s, %s, %s, NOW(), NOW(), NULL)
             """, ["Test Org", "hospital", "{}", True])
@@ -389,7 +390,7 @@ class TestAuditLog:
         with connection.cursor() as cursor:
             cursor.execute("DELETE FROM app_user WHERE email = %s", ["audit2@example.com"])
             cursor.execute("DELETE FROM organization WHERE name = %s", ["Test Org 2"])
-            cursor.execute("""
+            execute_as_fixture_admin(cursor,"""
                 INSERT INTO organization (name, org_type, enabled_modules, is_active, created_at, updated_at, deleted_at)
                 VALUES (%s, %s, %s, %s, NOW(), NOW(), NULL)
             """, ["Test Org 2", "hospital", "{}", True])
@@ -422,7 +423,7 @@ class TestAuditLog:
         with connection.cursor() as cursor:
             cursor.execute("DELETE FROM app_user WHERE email = %s", ["audit3@example.com"])
             cursor.execute("DELETE FROM organization WHERE name = %s", ["Test Org 3"])
-            cursor.execute("""
+            execute_as_fixture_admin(cursor,"""
                 INSERT INTO organization (name, org_type, enabled_modules, is_active, created_at, updated_at, deleted_at)
                 VALUES (%s, %s, %s, %s, NOW(), NOW(), NULL)
             """, ["Test Org 3", "hospital", "{}", True])
@@ -462,7 +463,7 @@ class TestAuthenticationAPI:
         with connection.cursor() as cursor:
             cursor.execute("DELETE FROM app_user WHERE email = %s", ["login@example.com"])
             cursor.execute("DELETE FROM organization WHERE name = %s", ["Login Hospital"])
-            cursor.execute("""
+            execute_as_fixture_admin(cursor,"""
                 INSERT INTO organization (name, org_type, enabled_modules, is_active, created_at, updated_at, deleted_at)
                 VALUES (%s, %s, %s, %s, NOW(), NOW(), NULL)
             """, ["Login Hospital", "hospital", '{"patients": true}', True])
@@ -573,14 +574,14 @@ class TestSwitchOrg:
         with connection.cursor() as cursor:
             cursor.execute("DELETE FROM app_user WHERE email = %s", ["multi@example.com"])
             cursor.execute("DELETE FROM organization WHERE name IN (%s, %s)", ["Org A", "Org B"])
-            cursor.execute("""
+            execute_as_fixture_admin(cursor,"""
                 INSERT INTO organization (name, org_type, enabled_modules, is_active, created_at, updated_at, deleted_at)
                 VALUES (%s, %s, %s, %s, NOW(), NOW(), NULL)
             """, ["Org A", "hospital", '{"patients": true}', True])
             cursor.execute("SELECT currval(pg_get_serial_sequence('organization', 'id'))")
             self.org_a_id = cursor.fetchone()[0]
             
-            cursor.execute("""
+            execute_as_fixture_admin(cursor,"""
                 INSERT INTO organization (name, org_type, enabled_modules, is_active, created_at, updated_at, deleted_at)
                 VALUES (%s, %s, %s, %s, NOW(), NOW(), NULL)
             """, ["Org B", "clinic", '{"appointments": true}', True])
@@ -642,7 +643,7 @@ class TestSwitchOrg:
         """Test switch org fails if user is not a member."""
         with connection.cursor() as cursor:
             cursor.execute("DELETE FROM organization WHERE name = %s", ["Org C"])
-            cursor.execute("""
+            execute_as_fixture_admin(cursor,"""
                 INSERT INTO organization (name, org_type, enabled_modules, is_active, created_at, updated_at, deleted_at)
                 VALUES (%s, %s, %s, %s, NOW(), NOW(), NULL)
             """, ["Org C", "lab", '{}', True])
@@ -676,7 +677,7 @@ class TestPermissions:
         with connection.cursor() as cursor:
             cursor.execute("DELETE FROM app_user WHERE email = %s", ["perm@example.com"])
             cursor.execute("DELETE FROM organization WHERE name = %s", ["Perm Hospital"])
-            cursor.execute("""
+            execute_as_fixture_admin(cursor,"""
                 INSERT INTO organization (name, org_type, enabled_modules, is_active, created_at, updated_at, deleted_at)
                 VALUES (%s, %s, %s, %s, NOW(), NOW(), NULL)
             """, ["Perm Hospital", "hospital", '{"patients": true}', True])
@@ -766,7 +767,7 @@ class TestTenantContextMiddleware:
         with connection.cursor() as cursor:
             cursor.execute("DELETE FROM app_user WHERE email = %s", ["middleware@example.com"])
             cursor.execute("DELETE FROM organization WHERE name = %s", ["Middleware Hospital"])
-            cursor.execute("""
+            execute_as_fixture_admin(cursor,"""
                 INSERT INTO organization (name, org_type, enabled_modules, is_active, created_at, updated_at, deleted_at)
                 VALUES (%s, %s, %s, %s, NOW(), NOW(), NULL)
             """, ["Middleware Hospital", "hospital", '{}', True])
@@ -821,7 +822,7 @@ class TestMinistryStaff:
             cursor.execute("DELETE FROM app_user WHERE email = %s", ["ministry@example.com"])
             cursor.execute("DELETE FROM app_user WHERE email = %s", ["regular@example.com"])
             cursor.execute("DELETE FROM organization WHERE name = %s", ["Test Hospital"])
-            cursor.execute("""
+            execute_as_fixture_admin(cursor,"""
                 INSERT INTO organization (name, org_type, enabled_modules, is_active, created_at, updated_at, deleted_at)
                 VALUES (%s, %s, %s, %s, NOW(), NOW(), NULL)
             """, ["Test Hospital", "hospital", '{}', True])

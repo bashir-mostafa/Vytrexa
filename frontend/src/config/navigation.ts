@@ -1,6 +1,7 @@
 import {
   Activity,
   CalendarDays,
+  FileBarChart,
   FlaskConical,
   Landmark,
   Pill,
@@ -22,7 +23,62 @@ export interface NavigationItem {
   facilityTypes?: string[]
 }
 
+export interface NavigationGroup {
+  id: string
+  title: string
+  items: NavigationItem[]
+}
+
+const groupDefinitions = [
+  { id: 'ministry-overview', title: 'المتابعة الوطنية', ids: ['ministry-dashboard', 'ministry-registry'] },
+  { id: 'ministry-geography', title: 'الهيكل الإداري', ids: ['ministry-governorates', 'ministry-administrative-units', 'ministry-facility-types'] },
+  { id: 'ministry-workforce', title: 'الكوادر والتراخيص', ids: ['ministry-professionals', 'ministry-licenses'] },
+  { id: 'ministry-access', title: 'الحسابات والصلاحيات', ids: ['ministry-accounts', 'ministry-permission-groups', 'ministry-scopes'] },
+  { id: 'ministry-compliance', title: 'الرقابة والتدقيق', ids: ['ministry-audit'] },
+  { id: 'care', title: 'الرعاية الصحية', ids: ['patients', 'facility-privacy', 'clinical', 'diagnostics', 'pharmacy'] },
+  { id: 'operations', title: 'التشغيل والتقارير', ids: ['reception', 'inpatient', 'operations', 'billing', 'reports'] },
+  { id: 'administration', title: 'إدارة المنشأة', ids: ['staff', 'audit'] },
+]
+
+export function groupNavigationItems(items: NavigationItem[]): NavigationGroup[] {
+  const groupedIds = new Set(groupDefinitions.flatMap((group) => group.ids))
+  const groups = groupDefinitions.map((group) => ({
+    id: group.id,
+    title: group.title,
+    items: group.ids.flatMap((id) => items.filter((item) => item.id === id)),
+  })).filter((group) => group.items.length > 0)
+  const remaining = items.filter((item) => !groupedIds.has(item.id))
+  if (remaining.length) groups.push({ id: 'other', title: 'أقسام أخرى', items: remaining })
+  return groups
+}
+
 export const navigationItems: NavigationItem[] = [
+  { id: 'inpatient', title: 'إدارة التنويم', path: '/inpatient', description: 'القبول ونقل الأسرة والمتابعة والخروج.', icon: Activity, requiredPermissions: ['operations.beds.view'], moduleKeys: ['operations'] },
+  { id: 'billing', title: 'الفواتير والتحصيل', path: '/billing', description: 'متابعة الفواتير والمدفوعات وربط الخدمات.', icon: FileBarChart, requiredPermissions: ['operations.billing.view'], moduleKeys: ['operations'] },
+  { id: 'reception', title: 'الاستقبال وقائمة الانتظار', path: '/reception', description: 'حجز المواعيد وتسجيل الوصول ومتابعة الخدمة.', icon: CalendarDays, requiredPermissions: ['operations.appointments.view'], moduleKeys: ['operations'] },
+  { id: 'facility-privacy', title: 'خصوصية المنشأة والموافقات', path: '/facility-privacy', description: 'متابعة طلبات الوصول والموافقات والطوارئ ضمن المنشأة.', icon: ShieldCheck, requiredPermissions: ['patients.access_requests.view', 'patients.consents.view', 'patients.emergency_access.view', 'audit.view'], moduleKeys: ['patients'] },
+  { id: 'ministry-scopes', title: 'نطاقات صلاحيات المحافظات', path: '/ministry-scopes', description: 'توزيع صلاحيات الموظفين حسب المحافظة.', icon: ShieldCheck, requiredPermissions: [], ministryOnly: true },
+  { id: 'ministry-administrative-units', title: 'المديريات والمناطق الصحية', path: '/ministry-administrative-units', description: 'إدارة الهيكل الإداري للمحافظات.', icon: Landmark, requiredPermissions: ['ministry.view'], ministryOnly: true },
+  { id: 'ministry-governorates', title: 'إدارة المحافظات', path: '/ministry-governorates', description: 'إدارة سجل المحافظات.', icon: Landmark, requiredPermissions: ['ministry.view'], ministryOnly: true },
+  { id: 'reports', title: 'التقارير والإحصائيات', path: '/reports', description: 'تقارير تشغيلية مجمعة مع إمكانية التصدير.', icon: FileBarChart, requiredPermissions: ['operations.appointments.view'], moduleKeys: ['operations'] },
+  {
+    id: 'ministry-professionals',
+    title: 'دليل الكوادر الصحية',
+    path: '/ministry-professionals',
+    description: 'البحث عن الأطباء والصيادلة وفنيي المختبر حسب المحافظة والمنشأة.',
+    icon: UsersRound,
+    requiredPermissions: ['ministry.view'],
+    ministryOnly: true,
+  },
+  {
+    id: 'ministry-registry',
+    title: 'الهوية الصحية الوطنية',
+    path: '/ministry-registry',
+    description: 'تسجيل المواطنين والبحث عن هوياتهم الوطنية.',
+    icon: UsersRound,
+    requiredPermissions: ['ministry.view'],
+    ministryOnly: true,
+  },
   {
     id: 'ministry-dashboard',
     title: 'لوحة المؤشرات والإحصاءات المجمعة',
@@ -30,6 +86,15 @@ export const navigationItems: NavigationItem[] = [
     description: 'الإشراف على المنشآت والمؤشرات الوطنية المجمعة.',
     icon: Landmark,
     requiredPermissions: ['ministry.view'],
+    ministryOnly: true,
+  },
+  {
+    id: 'ministry-facility-types',
+    title: 'أنواع المنشآت الصحية',
+    path: '/ministry-facility-types',
+    description: 'إدارة أنواع المنشآت ومكوّناتها الافتراضية.',
+    icon: Landmark,
+    requiredPermissions: ['facility_types.view'],
     ministryOnly: true,
   },
   {
@@ -168,6 +233,15 @@ export function isNavigationItemAvailable(
   // Regulatory accounts stay inside aggregate ministry/account-management
   // surfaces even after selecting an organization context.
   if (auth.is_ministry_staff) {
+    if (!auth.is_superuser) {
+      if (item.id === 'ministry-professionals') return auth.permissions['professionals.view'] === true
+      if (item.id === 'ministry-licenses') return auth.permissions['licenses.view'] === true || auth.permissions['licenses.create'] === true
+      if (item.id === 'ministry-registry') return auth.permissions['registry.view'] === true || auth.permissions['registry.create'] === true
+      return item.id === 'ministry-dashboard' && ['statistics.view', 'facilities.view', 'facilities.create', 'facilities.update'].some((permission) => auth.permissions[permission] === true)
+    }
+    if (item.id === 'ministry-facility-types') {
+      return auth.permissions['facility_types.view'] === true
+    }
     const hasActiveMembership = auth.active_organization_id !== null && auth.user?.memberships?.some(
       (membership) => membership.is_active && Number(membership.organization) === Number(auth.active_organization_id),
     )
@@ -180,6 +254,7 @@ export function isNavigationItemAvailable(
 
   // If no active organization and not ministry staff, return false
   if (!auth.active_organization_id && !auth.is_ministry_staff) return false
+  if (item.id === 'facility-privacy' && !auth.permissions['patients.view']) return false
 
   // Ministry staff without active organization can only see ministry-only items
   // and the Accounts Management page (it is organization-agnostic).

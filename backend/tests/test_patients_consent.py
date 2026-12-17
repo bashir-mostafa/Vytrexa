@@ -1,3 +1,4 @@
+from tests.rls_fixtures import create_fixture_department, execute_as_fixture_admin
 from datetime import datetime, timedelta
 from decimal import Decimal
 from uuid import uuid4
@@ -6,11 +7,12 @@ import pytest
 from django.db import DatabaseError, connection, transaction
 from django.utils import timezone
 from rest_framework.test import APIClient
+from rest_framework_simplejwt.tokens import AccessToken
 
 from accounts.models import AuditLog, Membership, User
-from core.context import set_current_tenant_id
+from core.context import set_current_tenant_id, set_current_user_id
 from core.models import Organization
-from patients.models import AccessRequest, Consent, MasterPatient, PatientLink
+from patients.models import AccessRequest, Consent, EmergencyAccess, MasterPatient, PatientAccessEvent, PatientLink
 
 pytestmark = pytest.mark.django_db
 
@@ -65,18 +67,16 @@ def world(db):
 
 
 def create_organization(name, org_type):
-    with connection.cursor() as cursor:
-        cursor.execute(
-            """
-            INSERT INTO organization
-                (name, org_type, enabled_modules, is_active, deleted_at, created_at, updated_at)
-            VALUES (%s, %s, '{"patients": true}'::jsonb, true, NULL, NOW(), NOW())
-            """,
-            [name, org_type],
-        )
-        cursor.execute("SELECT currval(pg_get_serial_sequence('organization', 'id'))")
-        organization_id = cursor.fetchone()[0]
-    return Organization(id=organization_id, name=name, org_type=org_type)
+    suffix = uuid4().hex
+    ministry = User.objects.create(
+        username=f'fixture-{suffix}', email=f'{suffix}@example.test',
+        full_name='Fixture administrator', is_ministry_staff=True, is_superuser=True,
+    )
+    set_current_user_id(ministry.pk)
+    try:
+        return Organization.objects.create(name=name, org_type=org_type, enabled_modules={'patients': True})
+    finally:
+        set_current_user_id(None)
 
 
 def api_for(user):
@@ -267,7 +267,7 @@ def test_access_request_consent_grant_verify_revoke_and_expiration(world):
     client_b = api_for(user_b)
     request_response = client_b.post(
         '/api/patients/access-requests/',
-        {'patient': patient.pk, 'reason': 'Continuity of care'},
+        {'patient': patient.pk, 'reason': 'Continuity of care', 'requested_scope': {'lab_results': True}},
         format='json',
         **tenant_headers(organization_b),
     )
@@ -284,7 +284,7 @@ def test_access_request_consent_grant_verify_revoke_and_expiration(world):
     assert any(item['id'] == request_response.data['id'] for item in owner_requests.data)
     approved = client_a.post(
         f"/api/patients/access-requests/{request_response.data['id']}/approve/",
-        {'scope': {'labs': True}, 'expires_at': expiry.isoformat()},
+        {'scope': {'lab_results': True}, 'expires_at': expiry.isoformat(), 'authorization_reference': 'recorded-test-consent'},
         format='json',
         **tenant_headers(organization_a),
     )
@@ -293,7 +293,7 @@ def test_access_request_consent_grant_verify_revoke_and_expiration(world):
     consent_id = approved.data['consent']['id']
 
     verified = client_b.get(
-        f'/api/patients/consents/verify/?patient_id={patient.pk}&scope=labs',
+        f'/api/patients/consents/verify/?patient_id={patient.pk}&scope=lab_results',
         **tenant_headers(organization_b),
     )
     assert verified.status_code == 200
@@ -309,7 +309,7 @@ def test_access_request_consent_grant_verify_revoke_and_expiration(world):
     assert revoked.status_code == 200
     assert revoked.data['status'] == 'revoked'
     verified_after_revoke = client_b.get(
-        f'/api/patients/consents/verify/?patient_id={patient.pk}&scope=labs',
+        f'/api/patients/consents/verify/?patient_id={patient.pk}&scope=lab_results',
         **tenant_headers(organization_b),
     )
     assert verified_after_revoke.status_code == 200
@@ -321,13 +321,13 @@ def test_access_request_consent_grant_verify_revoke_and_expiration(world):
         granted_by_org=organization_a,
         granted_to_org=organization_b,
         granted_by_user=user_a,
-        scope={'labs': True},
+        scope={'lab_results': True},
         expires_at=timezone.now() - timedelta(minutes=1),
     )
     assert expired.is_valid is False
     set_current_tenant_id(None)
     verified_expired = client_b.get(
-        f'/api/patients/consents/verify/?patient_id={patient.pk}&scope=labs',
+        f'/api/patients/consents/verify/?patient_id={patient.pk}&scope=lab_results',
         **tenant_headers(organization_b),
     )
     assert verified_expired.status_code == 200
@@ -337,7 +337,7 @@ def test_access_request_consent_grant_verify_revoke_and_expiration(world):
 
     rejected_request = client_b.post(
         '/api/patients/access-requests/',
-        {'patient': patient.pk, 'reason': 'Second opinion'},
+        {'patient': patient.pk, 'reason': 'Second opinion', 'requested_scope': {'lab_results': True}},
         format='json',
         **tenant_headers(organization_b),
     )
@@ -352,7 +352,7 @@ def test_access_request_consent_grant_verify_revoke_and_expiration(world):
 
     expired_request = client_b.post(
         '/api/patients/access-requests/',
-        {'patient': patient.pk, 'reason': 'Expired request'},
+        {'patient': patient.pk, 'reason': 'Expired request', 'requested_scope': {'lab_results': True}},
         format='json',
         **tenant_headers(organization_b),
     )
@@ -369,6 +369,159 @@ def test_access_request_consent_grant_verify_revoke_and_expiration(world):
     )
     assert expired_approval.status_code == 409
     assert expired_approval.data['status'] == 'expired'
+
+
+def test_patient_portal_decides_only_own_scoped_requests(world):
+    org_a, user_a, org_b, user_b = world
+    suffix = uuid4().hex
+    citizen = User.objects.create_user(
+        email=f'{suffix}@example.test', username=f'citizen-{suffix}', full_name='Portal Patient',
+    )
+    other = User.objects.create_user(
+        email=f'other-{suffix}@example.test', username=f'other-{suffix}', full_name='Other Patient',
+    )
+    patient = MasterPatient.objects.create(
+        full_name='Portal Patient', date_of_birth='1990-01-01', portal_user=citizen,
+    )
+    MasterPatient.objects.create(full_name='Other Patient', date_of_birth='1991-01-01', portal_user=other)
+    set_current_tenant_id(org_a.pk)
+    PatientLink.all_objects.create(patient=patient, organization=org_a, local_mrn=f'A-{suffix}', is_primary=True)
+    set_current_tenant_id(None)
+    staff = api_for(user_b)
+    created = staff.post('/api/patients/access-requests/', {
+        'patient': patient.pk, 'reason': 'Care continuity',
+        'requested_scope': {'encounters': True, 'lab_results': True},
+        'requested_expires_at': (timezone.now() + timedelta(days=2)).isoformat(),
+    }, format='json', **tenant_headers(org_b))
+    assert created.status_code == 201, created.data
+    request_id = created.data['id']
+    blocked = api_for(user_a).post(f'/api/patients/access-requests/{request_id}/approve/', {
+        'scope': {'encounters': True}, 'authorization_reference': 'test',
+    }, format='json', **tenant_headers(org_a))
+    assert blocked.status_code == 403
+
+    def portal_client(user):
+        client = APIClient()
+        token = AccessToken.for_user(user)
+        token['org_id'] = None
+        client.credentials(HTTP_AUTHORIZATION=f'Bearer {token}')
+        return client
+
+    portal, stranger = portal_client(citizen), portal_client(other)
+    listing = portal.get('/api/patients/portal/')
+    assert listing.status_code == 200, listing.data
+    assert [item['id'] for item in listing.data['requests']] == [request_id]
+    assert listing.data['requests'][0]['organization'] == org_b.name
+    assert stranger.get('/api/patients/portal/').data['requests'] == []
+    decision_url = f'/api/patients/portal/requests/{request_id}/decision/'
+    assert stranger.post(decision_url, {'decision': 'approve'}, format='json').status_code == 404
+    invalid = portal.post(decision_url, {'decision': 'approve', 'scope': {'prescriptions': True}}, format='json')
+    assert invalid.status_code == 400
+    approved = portal.post(decision_url, {'decision': 'approve', 'scope': {'lab_results': True}}, format='json')
+    assert approved.status_code == 200, approved.data
+    assert portal.post(decision_url, {'decision': 'approve'}, format='json').status_code == 409
+    listing = portal.get('/api/patients/portal/')
+    consent_id = listing.data['consents'][0]['id']
+    assert listing.data['consents'][0]['scope'] == {'lab_results': True}
+    verified = staff.get(f'/api/patients/consents/verify/?patient_id={patient.pk}&scope=lab_results', **tenant_headers(org_b))
+    assert verified.data['active'] is True
+    assert stranger.post(f'/api/patients/portal/consents/{consent_id}/revoke/', {}, format='json').status_code == 404
+    revoked = portal.post(f'/api/patients/portal/consents/{consent_id}/revoke/', {}, format='json')
+    assert revoked.status_code == 200, revoked.data
+    verified = staff.get(f'/api/patients/consents/verify/?patient_id={patient.pk}&scope=lab_results', **tenant_headers(org_b))
+    assert verified.data['active'] is False
+
+
+def test_facility_privacy_sections_are_scoped_and_permission_checked(world):
+    org_a, user_a, org_b, user_b = world
+    patient_a = MasterPatient.objects.create(full_name='Local Patient', date_of_birth='1990-01-01')
+    patient_b = MasterPatient.objects.create(full_name='Other Facility Patient', date_of_birth='1991-01-01')
+    set_current_tenant_id(org_a.pk)
+    PatientLink.all_objects.create(patient=patient_a, organization=org_a, local_mrn='A-privacy')
+    emergency = EmergencyAccess.all_objects.create(
+        patient=patient_a, organization=org_a, accessed_by=user_a, reason='Urgent care',
+        justification_code='urgent', expires_at=timezone.now() + timedelta(hours=1),
+    )
+    PatientAccessEvent.objects.create(
+        patient=patient_a, organization=org_a, organization_name=org_a.name, actor=user_a,
+        resource='encounter', operation='retrieve', access_basis='local',
+    )
+    set_current_tenant_id(org_b.pk)
+    PatientLink.all_objects.create(patient=patient_b, organization=org_b, local_mrn='B-privacy')
+    incoming = AccessRequest.all_objects.create(
+        patient=patient_a, requesting_org=org_b, requested_by=user_b, reason='Follow-up',
+        requested_scope={'encounters': True},
+    )
+    Consent.all_objects.create(
+        patient=patient_b, granted_by_org=org_b, granted_to_org=org_b, granted_by_user=user_b,
+        scope={'encounters': True},
+    )
+    set_current_tenant_id(org_a.pk)
+    shared = Consent.all_objects.create(
+        patient=patient_a, granted_by_org=org_a, granted_to_org=org_b, granted_by_user=user_a,
+        scope={'encounters': True}, access_request=incoming,
+    )
+    set_current_tenant_id(None)
+    client = api_for(user_a)
+    url = '/api/patients/facility-privacy/'
+    metadata = client.get(url, **tenant_headers(org_a))
+    assert metadata.status_code == 200
+    assert 'access' not in metadata.data['sections']
+    assert client.get(url, {'section': 'access'}, **tenant_headers(org_a)).status_code == 403
+    requests = client.get(url, {'section': 'requests', 'status': 'pending'}, **tenant_headers(org_a))
+    assert requests.status_code == 200
+    assert any(row['id'] == incoming.pk and row['can_review_here'] for row in requests.data['results'])
+    consents = client.get(url, {'section': 'consents'}, **tenant_headers(org_a))
+    assert consents.status_code == 200
+    assert all(row['patient_id'] != patient_b.pk for row in consents.data['results'])
+    assert any(row['id'] == shared.pk and row['can_revoke'] for row in consents.data['results'])
+    assert api_for(user_b).post(
+        f'/api/patients/consents/{shared.pk}/revoke/', {'reason': 'test'},
+        format='json', **tenant_headers(org_b),
+    ).status_code == 403
+    assert client.post(
+        f'/api/patients/consents/{shared.pk}/revoke/', {'reason': 'Authorization ended'},
+        format='json', **tenant_headers(org_a),
+    ).status_code == 200
+    emergencies = client.get(url, {'section': 'emergency', 'status': 'active'}, **tenant_headers(org_a))
+    assert emergencies.status_code == 200
+    assert any(row['id'] == emergency.pk and row['can_revoke'] for row in emergencies.data['results'])
+    revoked = client.post(
+        f'/api/patients/emergency-access/{emergency.pk}/revoke/', {'reason': 'Care completed'},
+        format='json', **tenant_headers(org_a),
+    )
+    assert revoked.status_code == 200
+    assert AuditLog.objects.filter(resource='emergency_access', resource_id=str(emergency.pk), metadata__reason='Care completed').exists()
+    set_current_tenant_id(org_a.pk)
+    Membership.objects.filter(user=user_a, organization=org_a).update(extra_permissions={**PATIENT_PERMISSIONS, 'audit.view': True})
+    set_current_tenant_id(None)
+    access = client.get(url, {'section': 'access'}, **tenant_headers(org_a))
+    assert access.status_code == 200
+    assert all(row['patient_id'] == patient_a.pk for row in access.data['results'])
+
+
+def test_link_existing_professional_to_patient_portal(world):
+    _, professional, _, _ = world
+    professional.national_id = f'ID-{uuid4().hex}'
+    professional.save(update_fields=['national_id'])
+    patient = MasterPatient.objects.create(
+        full_name=professional.full_name, date_of_birth='1985-01-01', vytrexa_uid=professional.national_id,
+    )
+    suffix = uuid4().hex
+    admin = User.objects.create_superuser(
+        email=f'{suffix}@example.test', username=f'admin-{suffix}', full_name='Test Admin',
+    )
+    token = AccessToken.for_user(admin)
+    token['org_id'] = None
+    client = APIClient()
+    client.credentials(HTTP_AUTHORIZATION=f'Bearer {token}')
+    url = f'/api/patients/national-registry/{patient.pk}/account/link/'
+    assert client.post(url, {'email': admin.email}, format='json').status_code == 400
+    linked = client.post(url, {'email': professional.email}, format='json')
+    assert linked.status_code == 200, linked.data
+    patient.refresh_from_db()
+    assert patient.portal_user_id == professional.pk
+    assert client.post(url, {'email': professional.email}, format='json').status_code == 400
 
 
 def test_emergency_access_is_time_limited_and_audited_immutably(world):

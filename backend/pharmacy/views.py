@@ -1,6 +1,9 @@
 from django.db import transaction
+from django.db.models import Q, Sum
 from django.utils import timezone
 from rest_framework import mixins, status, viewsets
+from rest_framework.decorators import action
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -10,8 +13,14 @@ from accounts.permissions import DenyMinistryIndividualAccess, HasOrgPermission,
 from clinical.access import accessible_patient_ids, current_tenant_id
 from clinical.models import Prescription
 from operations.models import MedicationStock
+from operations.views import MedicationStockViewSet
 from pharmacy.models import MedicationDispense
 from pharmacy.serializers import MedicationDispenseSerializer
+from patients.access_history import record_patient_reads, response_patient_ids
+
+
+class PharmacyStockViewSet(MedicationStockViewSet):
+    required_module = 'pharmacy'
 
 
 class MedicationDispenseViewSet(
@@ -28,6 +37,7 @@ class MedicationDispenseViewSet(
         'list': 'pharmacy.view',
         'retrieve': 'pharmacy.view',
         'create': 'pharmacy.dispense',
+        'worklist': 'pharmacy.view',
     }
 
     @property
@@ -39,12 +49,13 @@ class MedicationDispenseViewSet(
         if tenant_id is None:
             return MedicationDispense.all_objects.none()
         return MedicationDispense.all_objects.filter(
+            organization_id=tenant_id,
             patient_id__in=accessible_patient_ids(
                 tenant_id,
                 ('prescriptions', 'medication_dispenses'),
             ),
             deleted_at__isnull=True,
-        )
+        ).select_related('prescription')
 
     def audit(self, action, dispense=None, metadata=None):
         AuditLog.objects.create(
@@ -56,14 +67,48 @@ class MedicationDispenseViewSet(
             metadata=metadata,
         )
 
+    @action(detail=False, methods=['get'])
+    def worklist(self, request):
+        tenant = current_tenant_id(request)
+        if tenant is None:
+            raise PermissionDenied('اختر منشأة نشطة.')
+        rows = Prescription.all_objects.filter(
+            Q(assigned_organization_id=tenant) | Q(assigned_organization__isnull=True, organization_id=tenant),
+            patient_id__in=accessible_patient_ids(tenant, 'prescriptions'),
+            status='active', deleted_at__isnull=True,
+        )
+        search = request.query_params.get('search', '').strip()[:100]
+        if search:
+            rows = rows.filter(medication_name__icontains=search)
+        paginator = PageNumberPagination()
+        paginator.page_size = 25
+        page = paginator.paginate_queryset(rows.order_by('-created_at', '-pk'), request)
+        totals = dict(MedicationDispense.all_objects.filter(
+            prescription_id__in=[row.pk for row in page], deleted_at__isnull=True,
+        ).exclude(status='cancelled').values('prescription_id').annotate(
+            total=Sum('quantity_dispensed'),
+        ).values_list('prescription_id', 'total'))
+        data = [{
+            'id': row.pk, 'patient': row.patient_id, 'medication_name': row.medication_name,
+            'dosage': row.dosage, 'frequency': row.frequency, 'duration_days': row.duration_days,
+            'quantity_prescribed': row.quantity_prescribed, 'dispensed_quantity': totals.get(row.pk, 0),
+            'remaining_quantity': max(0, row.quantity_prescribed - totals.get(row.pk, 0))
+                if row.quantity_prescribed is not None else None,
+        } for row in page]
+        self.audit('READ', metadata={'operation': 'worklist'})
+        record_patient_reads(request, [row.patient_id for row in page], 'prescription', 'prescriptions')
+        return paginator.get_paginated_response(data)
+
     def list(self, request, *args, **kwargs):
         response = super().list(request, *args, **kwargs)
         self.audit('READ', metadata={'operation': 'list'})
+        record_patient_reads(request, response_patient_ids(response.data), 'medication_dispense', 'prescriptions')
         return response
 
     def retrieve(self, request, *args, **kwargs):
         dispense = self.get_object()
         self.audit('READ', dispense)
+        record_patient_reads(request, [dispense.patient_id], 'medication_dispense', 'prescriptions', 'retrieve')
         return Response(self.get_serializer(dispense).data)
 
     @transaction.atomic
@@ -86,11 +131,18 @@ class MedicationDispenseViewSet(
             raise PermissionDenied(
                 'Patient access requires an active local link, consent, or emergency access.'
             )
-
-        dispense_status = serializer.validated_data.get('status', 'dispensed')
-        if dispense_status == 'cancelled':
-            raise ValidationError({'status': 'A new dispense cannot be created as cancelled.'})
+        if (prescription.assigned_organization_id or prescription.organization_id) != tenant_id:
+            raise PermissionDenied('الوصفة غير موجهة إلى هذه الصيدلية.')
+        if prescription.quantity_prescribed is None:
+            raise ValidationError({'prescription': 'يجب أن يحدد الطبيب الكمية الموصوفة أولاً.'})
         quantity = serializer.validated_data['quantity_dispensed']
+        already = MedicationDispense.all_objects.filter(
+            prescription_id=prescription.pk, deleted_at__isnull=True,
+        ).exclude(status='cancelled').aggregate(total=Sum('quantity_dispensed'))['total'] or 0
+        remaining = prescription.quantity_prescribed - already
+        if quantity > remaining:
+            raise ValidationError({'quantity_dispensed': 'الكمية تتجاوز المتبقي من الوصفة.'})
+        dispense_status = 'dispensed' if quantity == remaining else 'partially_dispensed'
         stock_records = MedicationStock.all_objects.select_for_update().filter(
             organization_id=tenant_id,
             medication_name__iexact=prescription.medication_name,
@@ -100,21 +152,15 @@ class MedicationDispenseViewSet(
         matching_stock = stock_records
         if batch_number:
             matching_stock = matching_stock.filter(batch_number=batch_number)
-        if stock_records.exists():
-            stock = matching_stock.filter(
-                expiry_date__gte=timezone.localdate(),
-                quantity_available__gte=quantity,
-            ).order_by('expiry_date', 'pk').first()
-            if stock is None:
-                raise ValidationError({
-                    'quantity_dispensed': (
-                        'No unexpired stock batch has enough quantity for this dispense.'
-                    )
-                })
-            stock.quantity_available -= quantity
-            stock.save(update_fields=['quantity_available', 'updated_at'])
-            if not batch_number:
-                serializer.validated_data['batch_number'] = stock.batch_number
+        stock = matching_stock.filter(
+            expiry_date__gte=timezone.localdate(),
+            quantity_available__gte=quantity,
+        ).order_by('expiry_date', 'pk').first()
+        if stock is None:
+            raise ValidationError({'quantity_dispensed': 'لا توجد دفعة صالحة تكفي الكمية المطلوبة.'})
+        stock.quantity_available -= quantity
+        stock.save(update_fields=['quantity_available', 'updated_at'])
+        serializer.validated_data['batch_number'] = stock.batch_number
 
         dispense = serializer.save(
             organization_id=tenant_id,

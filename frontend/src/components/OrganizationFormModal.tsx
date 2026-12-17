@@ -1,39 +1,16 @@
-import { useState, useCallback } from 'react'
+import { ModernSelect } from './ModernSelect'
+import { useState, useCallback, useEffect } from 'react'
+import { useFacilityTypeLabel } from '../hooks/useFacilityTypeLabel'
 import { Modal, PrimaryButton, SecondaryButton, ErrorAlert, SuccessAlert, LoadingState } from './OperationalUI'
 import { apiClient, getApiErrorMessage } from '../api/client'
 import type { OrganizationInfo } from '../types/auth'
-import { facilityTypeLabels, moduleLabels } from '../utils/labels'
+import { moduleLabels } from '../utils/labels'
 import { useAuth } from '../context/AuthContext'
-
-type FacilityType = 'hq' | 'directorate' | 'district' | 'hospital' | 'clinic' | 'lab' | 'pharmacy'
-
-const facilityTypes: { value: FacilityType; label: string }[] = [
-  { value: 'directorate', label: 'مديرية صحة' },
-  { value: 'district', label: 'منطقة صحية' },
-  { value: 'hq', label: 'إدارة عامة' },
-  { value: 'hospital', label: 'مستشفى' },
-  { value: 'clinic', label: 'عيادة' },
-  { value: 'lab', label: 'مختبر' },
-  { value: 'pharmacy', label: 'صيدلية' },
-]
-
-const facilityModules = [
-  'patients',
-  'clinical',
-  'diagnostics',
-  'pharmacy',
-  'operations',
-  'ministry',
-  'ai_assistant',
-]
-const allowedModulesByType: Record<FacilityType, string[]> = {
-  hq: ['ministry', 'professional_licenses'], directorate: ['ministry', 'professional_licenses'], district: ['ministry', 'professional_licenses'],
-  hospital: ['patients', 'clinical', 'diagnostics', 'pharmacy', 'operations', 'professional_licenses'], clinic: ['patients', 'clinical', 'diagnostics', 'operations', 'professional_licenses'], lab: ['patients', 'diagnostics', 'professional_licenses'], pharmacy: ['patients', 'pharmacy', 'professional_licenses'],
-}
+import { useFacilityTypes } from '../hooks/useFacilityTypes'
 
 interface OrganizationFormData {
   name: string
-  org_type: FacilityType
+  org_type: string
   parent_id?: string | null
   enabled_modules: Record<string, boolean>
   is_active: boolean
@@ -51,20 +28,30 @@ export function OrganizationFormModal({
   organizations: OrganizationInfo[]
 }) {
   const auth = useAuth()
+  const getTypeLabel = useFacilityTypeLabel()
+  const { types: facilityTypes, error: catalogError } = useFacilityTypes(isOpen)
   const [form, setForm] = useState<OrganizationFormData>({
     name: '',
-    org_type: 'clinic',
+    org_type: '',
     parent_id: activeOrganization?.parent_id ? String(activeOrganization.parent_id) : '',
-    enabled_modules: Object.fromEntries(
-      facilityModules.map((module) => [module, false])
-    ),
+    enabled_modules: {},
     is_active: true,
   })
 
   const [error, setError] = useState<string>('')
   const [success, setSuccess] = useState<string>('')
   const [loading, setLoading] = useState(false)
-  const [formMode, setFormMode] = useState<'create' | 'edit' | null>(null)
+  const [formMode, setFormMode] = useState<'create' | 'edit' | null>('create')
+
+  useEffect(() => {
+    if (!isOpen) return
+    const selected = facilityTypes.find((type) => type.code === 'clinic') ?? facilityTypes[0]
+    if (selected) {
+      setForm((previous) => previous.org_type ? previous : {
+        ...previous, org_type: selected.code, enabled_modules: { ...selected.default_modules },
+      })
+    }
+  }, [isOpen, facilityTypes])
 
   // Handle form submission
   const handleSubmit = useCallback(async (event: React.FormEvent) => {
@@ -106,6 +93,7 @@ export function OrganizationFormModal({
     <Modal title="إدارة المنشآت" onClose={onClose} maxWidth="max-w-3xl">
       {loading && <LoadingState label="جاري الحفظ…" />}
       {error && <ErrorAlert>{error}</ErrorAlert>}
+      {catalogError && <ErrorAlert>{catalogError}</ErrorAlert>}
       {success && <SuccessAlert>{success}</SuccessAlert>}
 
       <form className="space-y-6 p-6" onSubmit={handleSubmit}>
@@ -131,19 +119,21 @@ export function OrganizationFormModal({
           <label className="block text-sm font-semibold text-slate-700 mb-1.5">
             نوع المنشأة
           </label>
-          <select
+          <ModernSelect
             value={form.org_type}
-            onChange={(e) =>
-              setForm((prev) => ({ ...prev, org_type: e.target.value as FacilityType }))
-            }
+            required
+            onChange={(e) => {
+              const selected = facilityTypes.find((type) => type.code === e.target.value)
+              setForm((prev) => ({ ...prev, org_type: e.target.value, enabled_modules: { ...selected?.default_modules } }))
+            }}
             className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"
           >
             {facilityTypes.map((type) => (
-              <option key={type.value} value={type.value}>
-                {type.label}
+              <option key={type.code} value={type.code}>
+                {type.name}
               </option>
             ))}
-          </select>
+          </ModernSelect>
         </div>
 
         {/* Parent Organization */}
@@ -152,7 +142,7 @@ export function OrganizationFormModal({
             <label className="block text-sm font-semibold text-slate-700 mb-1.5">
               المنشأة الأم
             </label>
-            <select
+            <ModernSelect
               value={form.parent_id ?? ''}
               onChange={(e) =>
                 setForm((prev) => ({ ...prev, parent_id: e.target.value }))
@@ -165,10 +155,10 @@ export function OrganizationFormModal({
                   key={org.id}
                   value={String(org.id)}
                 >
-                  {org.name} · {facilityTypeLabels[org.org_type] ?? org.org_type}
+                  {org.name} · {getTypeLabel(org.org_type)}
                 </option>
               ))}
-            </select>
+            </ModernSelect>
           </div>
         )}
 
@@ -181,7 +171,7 @@ export function OrganizationFormModal({
             حدد الوحدات التي ستتاح للمستخدمين في هذه المنشأة.
           </p>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {facilityModules.filter((module) => allowedModulesByType[form.org_type].includes(module)).map((module) => (
+            {(facilityTypes.find((type) => type.code === form.org_type)?.allowed_modules ?? []).map((module) => (
               <label key={module} className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700">
                 <input
                   type="checkbox"

@@ -19,6 +19,30 @@ interface DemoAccount {
 
 const demoAccounts: DemoAccount[] = [
   {
+    name: 'سارة موظفة الوزارة',
+    role: 'وزارة · صلاحيات مخصصة',
+    facility: 'بوابة الوزارة',
+    email: 'ministry.north.demo@vytrexa.example',
+    password: 'DemoMinistryNorth!2026',
+    scenario: 'يمكن تحديد محافظاتها وصلاحياتها من حساب المدير الأعلى.',
+  },
+  {
+    name: 'أحمد موظف الوزارة',
+    role: 'وزارة · صلاحيات مخصصة',
+    facility: 'بوابة الوزارة',
+    email: 'ministry.central.demo@vytrexa.example',
+    password: 'DemoMinistryCentral!2026',
+    scenario: 'يمكن تحديد محافظاته وصلاحياته من حساب المدير الأعلى.',
+  },
+  {
+    name: 'ريم موظفة الإحصاءات',
+    role: 'وزارة · صلاحيات مخصصة',
+    facility: 'بوابة الوزارة',
+    email: 'ministry.stats.demo@vytrexa.example',
+    password: 'DemoMinistryStats!2026',
+    scenario: 'يمكن منحها صلاحية الإحصاءات لمحافظات محددة.',
+  },
+  {
     name: 'ليلى الحوكمة',
     role: 'مسؤول وزارة',
     facility: 'بوابة الوزارة · دون عضوية منشأة',
@@ -102,7 +126,7 @@ export function LoginPage() {
   const noFacilityMinistryMembership =
     auth.is_ministry_staff && (auth.user?.memberships.length ?? 0) === 0
   if (isAuthenticated) {
-    return <Navigate to={noFacilityMinistryMembership ? '/ministry-governance' : from} replace />
+    return <Navigate to={noFacilityMinistryMembership || (auth.is_patient_portal && !auth.active_organization_id) ? '/' : from} replace />
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -114,7 +138,7 @@ export function LoginPage() {
       const ministryWithoutFacilityMembership =
         signedInAuth.is_ministry_staff && (signedInAuth.user?.memberships.length ?? 0) === 0
       navigate(
-        ministryWithoutFacilityMembership ? '/ministry-governance' : from,
+        ministryWithoutFacilityMembership || (signedInAuth.is_patient_portal && !signedInAuth.active_organization_id) ? '/' : from,
         { replace: true },
       )
     } catch (loginError) {

@@ -2,6 +2,7 @@ import { AlertTriangle, Clock3, FileLock2, KeyRound, Send } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { apiClient, getApiErrorMessage } from '../api/client'
 import { useAuth } from '../context/AuthContext'
+import { accessScopes } from '../config/accessScopes'
 import type { AccessRequest, EmergencyAccess } from '../types/patients'
 import {
   ErrorAlert,
@@ -20,6 +21,8 @@ export function RequestAccessModal({
   onCreated: (request: AccessRequest) => void
 }) {
   const [reason, setReason] = useState('')
+  const [scopes, setScopes] = useState<string[]>([])
+  const [expiry, setExpiry] = useState('')
   const [error, setError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
 
@@ -31,6 +34,8 @@ export function RequestAccessModal({
       const response = await apiClient.post<AccessRequest>('/api/patients/access-requests/', {
         patient: patientId,
         reason: reason.trim(),
+        requested_scope: Object.fromEntries(scopes.map((scope) => [scope, true])),
+        requested_expires_at: expiry ? new Date(expiry).toISOString() : null,
       })
       onCreated(response.data)
     } catch (requestError) {
@@ -44,7 +49,7 @@ export function RequestAccessModal({
     <Modal title="طلب الوصول من منشأة أخرى" onClose={onClose}>
       <form className="space-y-5" onSubmit={(event) => void submit(event)}>
         <p className="text-sm leading-6 text-slate-600">
-          ستراجع المنشأة المرتبطة بهذا المريض طلبك. لن يُمنح الوصول قبل الموافقة على الإذن.
+          حدّد السجلات اللازمة للرعاية. يراجع المريض الطلب من حسابه إن كان مرتبطًا بالبوابة، وإلا تراجع المنشأة المرتبطة موافقته المسجلة.
         </p>
         <label className="block">
           <span className="mb-2 block text-sm font-semibold text-slate-700">سبب سريري</span>
@@ -58,10 +63,23 @@ export function RequestAccessModal({
             className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-teal-500 focus:ring-4 focus:ring-teal-500/10"
           />
         </label>
+        <fieldset>
+          <legend className="mb-2 text-sm font-semibold text-slate-700">السجلات المطلوبة</legend>
+          <div className="flex flex-wrap gap-2">
+            {accessScopes.map(([scope, label]) => <button key={scope} type="button" aria-pressed={scopes.includes(scope)}
+              onClick={() => setScopes((previous) => previous.includes(scope) ? previous.filter((item) => item !== scope) : [...previous, scope])}
+              className={`rounded-xl border px-3 py-2 text-sm font-medium ${scopes.includes(scope) ? 'border-teal-600 bg-teal-50 text-teal-800' : 'border-slate-200 text-slate-600'}`}>{label}</button>)}
+          </div>
+        </fieldset>
+        <label className="block">
+          <span className="mb-2 block text-sm font-semibold text-slate-700">انتهاء الوصول المطلوب</span>
+          <input type="datetime-local" value={expiry} onChange={(event) => setExpiry(event.target.value)} className="h-11 w-full rounded-xl border border-slate-200 px-3 text-sm" />
+          <span className="mt-1 block text-xs text-slate-500">تركه فارغًا يعني طلب وصول دون تاريخ انتهاء.</span>
+        </label>
         {error && <ErrorAlert>{error}</ErrorAlert>}
         <div className="flex flex-wrap justify-end gap-2">
           <SecondaryButton onClick={onClose}>إلغاء</SecondaryButton>
-          <PrimaryButton type="submit" disabled={isSubmitting || !reason.trim()}>
+          <PrimaryButton type="submit" disabled={isSubmitting || !reason.trim() || scopes.length === 0}>
             <Send size={15} />
             {isSubmitting ? 'جارٍ الإرسال…' : 'إرسال الطلب'}
           </PrimaryButton>

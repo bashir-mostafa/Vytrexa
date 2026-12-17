@@ -1,5 +1,7 @@
 import logging
 import sys
+import re
+from django.http import JsonResponse
 
 from django.db import transaction
 from django.utils.deprecation import MiddlewareMixin
@@ -80,6 +82,37 @@ class TenantContextMiddleware(MiddlewareMixin):
                     is_ministry_staff=True,
                 ).exists()
             set_is_ministry_staff(is_ministry_staff)
+            if is_ministry_staff and not User.objects.filter(pk=user_id, is_superuser=True).exists():
+                path = request.path_info
+                allowed = (
+                    re.fullmatch(r'/api/patients/portal/(?:access-history/|notifications/(?:read-all/|\d+/read/)?|requests/\d+/decision/|consents/\d+/revoke/)?', path)
+                    and request.method in {'GET', 'POST', 'HEAD', 'OPTIONS'}
+                ) or (
+                    path in {'/api/auth/me/', '/api/auth/change-password/', '/api/auth/refresh/', '/api/auth/login/'}
+                    and request.method in {'GET', 'POST'}
+                ) or (
+                    path in {'/api/core/organizations/', '/api/core/facility-type-catalog/'}
+                    and request.method in {'GET', 'HEAD', 'OPTIONS'}
+                ) or (
+                    re.fullmatch(r'/api/ministry/facilities/(?:\d+/(?:managers/)?)?', path)
+                    and request.method in {'GET', 'POST', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'}
+                ) or (
+                    path in {'/api/ministry/governorates/', '/api/ministry/statistics/', '/api/ministry/statistics/districts/'}
+                    and request.method in {'GET', 'HEAD', 'OPTIONS'}
+                ) or (
+                    re.fullmatch(r'/api/ministry/licenses/(?:(?:\d+/(?:verify/|suspend/|revoke/)?)|options/)?', path)
+                    and request.method in {'GET', 'POST', 'PATCH', 'HEAD', 'OPTIONS'}
+                ) or (
+                    re.fullmatch(r'/api/ministry/professionals/(?:\d+/)?', path)
+                    and request.method in {'GET', 'HEAD', 'OPTIONS'}
+                ) or (
+                    re.fullmatch(r'/api/patients/national-registry/(?:(?:\d+/(?:link/)?)|organizations/)?', path)
+                    and request.method in {'GET', 'POST', 'PATCH', 'HEAD', 'OPTIONS'}
+                )
+                if path.startswith(('/api/', '/admin/')) and not allowed:
+                    response = JsonResponse({'detail': 'هذه العملية تحتاج صلاحية وطنية.'}, status=403)
+                    self._finish_request_context(request, (None, None, None))
+                    return response
         except BaseException:
             self._finish_request_context(request, sys.exc_info())
             raise

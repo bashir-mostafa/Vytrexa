@@ -43,7 +43,9 @@ class LabResultSerializer(serializers.ModelSerializer):
         ]
 
     def validate(self, attrs):
-        if attrs.get('is_critical') and not attrs.get('is_abnormal', False):
+        critical = attrs.get('is_critical', getattr(self.instance, 'is_critical', False))
+        abnormal = attrs.get('is_abnormal', getattr(self.instance, 'is_abnormal', False))
+        if critical and not abnormal:
             raise serializers.ValidationError({
                 'is_critical': 'A critical result must also be marked abnormal.'
             })
@@ -53,3 +55,10 @@ class LabResultSerializer(serializers.ModelSerializer):
         if self.instance and value != self.instance.clinical_order_id:
             raise serializers.ValidationError('A result cannot be moved to another clinical order.')
         return value
+
+
+class LabResultAmendSerializer(LabResultSerializer):
+    reason = serializers.CharField(write_only=True, max_length=2000, allow_blank=False)
+
+    class Meta(LabResultSerializer.Meta):
+        fields = LabResultSerializer.Meta.fields + ['reason']

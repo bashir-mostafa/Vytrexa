@@ -30,6 +30,7 @@ export interface UserProfile {
 export interface OrganizationInfo {
   id: number
   name: string
+  governorate?: string
   org_type: 'hq' | 'directorate' | 'district' | 'hospital' | 'clinic' | 'lab' | 'pharmacy' | string
   parent_id: number | null
   parent_name: string | null
@@ -42,6 +43,8 @@ export interface OrganizationInfo {
 }
 
 export interface MeResponse {
+  is_patient_portal: boolean
+  governorate_permissions?: Record<string, Record<string, boolean>>
   user: UserProfile
   active_organization_id: number | null
   is_ministry_staff: boolean
@@ -52,6 +55,8 @@ export interface MeResponse {
 }
 
 export interface AuthState {
+  is_patient_portal: boolean
+  governorate_permissions: Record<string, Record<string, boolean>>
   accessToken: string | null
   refreshToken: string | null
   user: UserProfile | null

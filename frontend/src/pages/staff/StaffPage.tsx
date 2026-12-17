@@ -1,4 +1,6 @@
+import { ModernSelect } from '../../components/ModernSelect'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useFacilityTypeLabel } from '../../hooks/useFacilityTypeLabel'
 import { Building2, KeyRound, Pencil, Plus, UsersRound } from 'lucide-react'
 import { apiClient, getApiErrorMessage } from '../../api/client'
 import {
@@ -17,8 +19,9 @@ import {
 } from '../../components/OperationalUI'
 import { PermissionGroupsManager } from '../../components/PermissionGroupsManager'
 import { useAuth } from '../../context/AuthContext'
+import { useFacilityTypes } from '../../hooks/useFacilityTypes'
 import type { OrganizationInfo, UserProfile } from '../../types/auth'
-import { facilityTypeLabels, moduleLabels, permissionLabels, roleLabel, systemPermissionCodes } from '../../utils/labels'
+import { moduleLabels, permissionLabels, roleLabel, systemPermissionCodes } from '../../utils/labels'
 
 interface PermissionGroup {
   id: number
@@ -63,7 +66,7 @@ interface Department {
   is_active: boolean
 }
 
-type FacilityType = 'hq' | 'directorate' | 'district' | 'hospital' | 'clinic' | 'lab' | 'pharmacy'
+type FacilityType = string
 
 interface OrganizationForm {
   name: string
@@ -80,16 +83,6 @@ interface DepartmentForm {
   is_active: boolean
 }
 
-const facilityTypes: { value: FacilityType; label: string }[] = [
-  { value: 'directorate', label: 'مديرية صحة' },
-  { value: 'district', label: 'منطقة صحية' },
-  { value: 'hq', label: 'إدارة عامة' },
-  { value: 'hospital', label: 'مستشفى' },
-  { value: 'clinic', label: 'عيادة' },
-  { value: 'lab', label: 'مختبر' },
-  { value: 'pharmacy', label: 'صيدلية' },
-]
-
 const facilityModules = [
   'patients',
   'clinical',
@@ -99,9 +92,6 @@ const facilityModules = [
   'ministry',
   'ai_assistant',
 ]
-const allowedModulesByType: Record<FacilityType, string[]> = {
-  hq: ['ministry', 'professional_licenses'], directorate: ['ministry', 'professional_licenses'], district: ['ministry', 'professional_licenses'], hospital: ['patients', 'clinical', 'diagnostics', 'pharmacy', 'operations', 'professional_licenses'], clinic: ['patients', 'clinical', 'diagnostics', 'operations', 'professional_licenses'], lab: ['patients', 'diagnostics', 'professional_licenses'], pharmacy: ['patients', 'pharmacy', 'professional_licenses'],
-}
 
 interface ProfessionalLicense {
   id: number
@@ -136,7 +126,9 @@ function parsePermissionMap(value: string): Record<string, boolean> | null {
 }
 
 export function StaffPage() {
+  const getTypeLabel = useFacilityTypeLabel()
   const auth = useAuth()
+  const { types: facilityTypes, error: catalogError } = useFacilityTypes(true)
   const canViewUsers = auth.hasPermission('users.view')
   const canManageMemberships = auth.hasPermission('memberships.manage')
   const canManagePermissions = auth.hasPermission('permissions.manage')
@@ -351,9 +343,7 @@ export function StaffPage() {
       name: organization.name,
       org_type: organization.org_type as FacilityType,
       parent_id: organization.parent_id ? String(organization.parent_id) : '',
-      enabled_modules: Object.fromEntries(
-        facilityModules.map((module) => [module, organization.enabled_modules?.[module] === true]),
-      ),
+      enabled_modules: { ...organization.enabled_modules },
       is_active: organization.organization_is_active,
     })
     setActionError('')
@@ -363,11 +353,9 @@ export function StaffPage() {
     setOrganizationFormMode('create')
     setOrganizationForm({
       name: '',
-      org_type: 'clinic',
+      org_type: facilityTypes.find((type) => type.code === 'clinic')?.code ?? facilityTypes[0]?.code ?? '',
       parent_id: auth.activeOrganization ? String(auth.activeOrganization.id) : '',
-      enabled_modules: Object.fromEntries(
-        facilityModules.map((module) => [module, auth.activeOrganization?.enabled_modules?.[module] === true]),
-      ),
+      enabled_modules: { ...(facilityTypes.find((type) => type.code === 'clinic') ?? facilityTypes[0])?.default_modules },
       is_active: true,
     })
     setActionError('')
@@ -486,12 +474,12 @@ export function StaffPage() {
                 <h3 className="font-semibold text-slate-900">{activeOrganization.name}</h3>
               </div>
               <p className="mt-2 text-sm text-slate-600">
-                {facilityTypeLabels[activeOrganization.org_type] ?? activeOrganization.org_type}
+                {getTypeLabel(activeOrganization.org_type)}
                 {' · '}منشأة رقم {activeOrganization.id}
               </p>
               <p className="mt-1 text-xs text-slate-500">
                 {activeOrganization.parent_id
-                  ? `تتبع ${activeOrganization.parent_name ?? `المنشأة رقم ${activeOrganization.parent_id}`}${activeOrganization.parent_type ? ` (${facilityTypeLabels[activeOrganization.parent_type] ?? activeOrganization.parent_type})` : ''}`
+                  ? `تتبع ${activeOrganization.parent_name ?? `المنشأة رقم ${activeOrganization.parent_id}`}${activeOrganization.parent_type ? ` (${getTypeLabel(activeOrganization.parent_type)})` : ''}`
                   : 'منشأة رئيسية'}
               </p>
               <p className="mt-3 text-xs font-semibold text-slate-600">الوحدات المفعّلة</p>
@@ -525,7 +513,7 @@ export function StaffPage() {
                 <ul className="mt-2 space-y-1">
                   {visibleChildOrganizations.map((organization) => (
                     <li key={organization.id} className="text-sm text-slate-600">
-                      {organization.name} · {facilityTypeLabels[organization.org_type] ?? organization.org_type}
+                      {organization.name} · {getTypeLabel(organization.org_type)}
                     </li>
                   ))}
                 </ul>
@@ -553,6 +541,7 @@ export function StaffPage() {
           </div>
           {organizationFormMode && (
             <form className="mt-5 space-y-5 rounded-xl border border-slate-200 p-4" onSubmit={(event) => void saveOrganization(event)}>
+              {catalogError && <ErrorAlert>{catalogError}</ErrorAlert>}
               <h3 className="font-semibold text-slate-900">
                 {organizationFormMode === 'edit' ? 'تعديل بيانات المنشأة' : 'إنشاء منشأة جديدة'}
               </h3>
@@ -563,14 +552,17 @@ export function StaffPage() {
                 </label>
                 <label className="block">
                   <span className="mb-1.5 block text-sm font-semibold text-slate-700">نوع المنشأة</span>
-                  <select value={organizationForm.org_type} onChange={(event) => setOrganizationForm({ ...organizationForm, org_type: event.target.value as FacilityType })} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
-                    {facilityTypes.map((type) => <option key={type.value} value={type.value}>{type.label}</option>)}
-                  </select>
+                  <ModernSelect required value={organizationForm.org_type} onChange={(event) => {
+                    const type = facilityTypes.find((item) => item.code === event.target.value)
+                    setOrganizationForm({ ...organizationForm, org_type: event.target.value, enabled_modules: { ...type?.default_modules } })
+                  }} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
+                    {facilityTypes.map((type) => <option key={type.code} value={type.code}>{type.name}</option>)}
+                  </ModernSelect>
                 </label>
                 {(auth.is_ministry_staff || organizationFormMode === 'create') && (
                   <label className="block sm:col-span-2">
                     <span className="mb-1.5 block text-sm font-semibold text-slate-700">المنشأة الأم</span>
-                    <select
+                    <ModernSelect
                       required={!auth.is_ministry_staff}
                       value={organizationForm.parent_id}
                       onChange={(event) => setOrganizationForm({ ...organizationForm, parent_id: event.target.value })}
@@ -578,16 +570,16 @@ export function StaffPage() {
                     >
                       {auth.is_ministry_staff && <option value="">منشأة رئيسية بلا منشأة أم</option>}
                       {auth.organizations.map((organization) => (
-                        <option key={organization.id} value={organization.id}>{organization.name} · {facilityTypeLabels[organization.org_type] ?? organization.org_type}</option>
+                        <option key={organization.id} value={organization.id}>{organization.name} · {getTypeLabel(organization.org_type)}</option>
                       ))}
-                    </select>
+                    </ModernSelect>
                   </label>
                 )}
               </div>
               <fieldset>
                 <legend className="mb-2 text-sm font-semibold text-slate-700">الوحدات المفعّلة</legend>
                 <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                  {facilityModules.filter((module) => allowedModulesByType[organizationForm.org_type].includes(module)).map((module) => (
+                  {(facilityTypes.find((type) => type.code === organizationForm.org_type)?.allowed_modules ?? []).map((module) => (
                     <label key={module} className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700">
                       <input type="checkbox" checked={organizationForm.enabled_modules[module] === true} onChange={(event) => setOrganizationForm({
                         ...organizationForm,
@@ -628,11 +620,11 @@ export function StaffPage() {
               </h3>
               <label className="block sm:col-span-2">
                 <span className="mb-1.5 block text-sm font-semibold text-slate-700">المنشأة</span>
-                <select required value={departmentForm.organization_id} onChange={(event) => setDepartmentForm({ ...departmentForm, organization_id: event.target.value })} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
+                <ModernSelect required value={departmentForm.organization_id} onChange={(event) => setDepartmentForm({ ...departmentForm, organization_id: event.target.value })} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
                   {(auth.is_ministry_staff ? auth.organizations : activeOrganization ? [activeOrganization] : []).map((organization) => (
-                    <option key={organization.id} value={organization.id}>{organization.name} · {facilityTypeLabels[organization.org_type] ?? organization.org_type}</option>
+                    <option key={organization.id} value={organization.id}>{organization.name} · {getTypeLabel(organization.org_type)}</option>
                   ))}
-                </select>
+                </ModernSelect>
               </label>
               <label className="block">
                 <span className="mb-1.5 block text-sm font-semibold text-slate-700">اسم القسم أو العيادة</span>
@@ -682,10 +674,10 @@ export function StaffPage() {
           <form className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" onSubmit={(event) => void createMembership(event)}>
             <label className="block">
               <span className="mb-1.5 block text-sm font-semibold text-slate-700">المستخدم</span>
-              <select required value={membershipForm.user} onChange={(event) => setMembershipForm({ ...membershipForm, user: event.target.value })} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
+              <ModernSelect required value={membershipForm.user} onChange={(event) => setMembershipForm({ ...membershipForm, user: event.target.value })} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
                 <option value="">اختر مستخدمًا نشطًا</option>
                 {currentUsers.map((user) => <option key={user.id} value={user.id}>{user.full_name} · {user.email}</option>)}
-              </select>
+              </ModernSelect>
             </label>
             <fieldset className="sm:col-span-2">
               <legend className="mb-2 text-sm font-semibold text-slate-700">مجموعات الصلاحيات</legend>

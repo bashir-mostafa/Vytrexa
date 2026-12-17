@@ -65,3 +65,15 @@ class LabResult(TenantModel):
 
     def __str__(self):
         return f'{self.loinc_code}: {self.result_value}'
+
+
+class LabResultRevision(TenantModel):
+    result = models.ForeignKey(LabResult, on_delete=models.PROTECT, related_name='revisions')
+    revised_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    reason = models.TextField()
+    previous_values = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'lab_result_revision'
+        ordering = ['-created_at']

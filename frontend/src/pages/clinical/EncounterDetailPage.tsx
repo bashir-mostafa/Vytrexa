@@ -1,3 +1,4 @@
+import { ModernSelect } from '../../components/ModernSelect'
 import { Activity, Ban, BrainCircuit, ClipboardList, FilePlus2, FlaskConical, Pencil, Pill, Save, Trash2 } from 'lucide-react'
 import axios from 'axios'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
@@ -32,6 +33,7 @@ import { formatDateTime } from '../../utils/format'
 type ChartTab = 'chart' | 'diagnoses' | 'prescriptions' | 'orders' | 'ai'
 type EditRecord = { kind: 'diagnosis' | 'prescription' | 'order'; id: number }
 type PendingRecordAction = { kind: 'diagnosis' | 'prescription' | 'order'; id: number; label: string }
+type LabOption = { id: number; name: string; governorate: string }
 
 const vitalFields: [string, string, string][] = [
   ['blood_pressure', 'ضغط الدم', 'مثال: 120/80 mmHg'],
@@ -72,6 +74,13 @@ export function EncounterDetailPage() {
   const [prescriptions, setPrescriptions] = useState<Prescription[]>([])
   const [orders, setOrders] = useState<ClinicalOrder[]>([])
   const [results, setResults] = useState<LabResult[]>([])
+  const [routingOrder, setRoutingOrder] = useState<ClinicalOrder | null>(null)
+  const [routingPrescription, setRoutingPrescription] = useState<Prescription | null>(null)
+  const [quantityPrescription, setQuantityPrescription] = useState<Prescription | null>(null)
+  const [legacyQuantity, setLegacyQuantity] = useState('')
+  const [labOptions, setLabOptions] = useState<LabOption[]>([])
+  const [labSearch, setLabSearch] = useState('')
+  const [labTarget, setLabTarget] = useState('')
   const [tab, setTab] = useState<ChartTab>('chart')
   const [isLoading, setIsLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
@@ -84,7 +93,7 @@ export function EncounterDetailPage() {
   const [vitals, setVitals] = useState<Record<string, string>>({})
   const [status, setStatus] = useState<EncounterStatus>('in_progress')
   const [diagnosisForm, setDiagnosisForm] = useState({ icd10_code: '', description: '', diagnosis_type: 'primary' })
-  const [prescriptionForm, setPrescriptionForm] = useState({ medication_name: '', dosage: '', frequency: '', duration_days: '', instructions: '' })
+  const [prescriptionForm, setPrescriptionForm] = useState({ medication_name: '', dosage: '', frequency: '', duration_days: '', quantity_prescribed: '', instructions: '' })
   const [orderForm, setOrderForm] = useState({ order_type: 'lab', loinc_code: '', test_name: '', priority: 'routine', notes: '' })
   const [aiSummary, setAiSummary] = useState('')
   const [aiError, setAiError] = useState('')
@@ -101,6 +110,7 @@ export function EncounterDetailPage() {
     dosage: '',
     frequency: '',
     duration_days: '',
+    quantity_prescribed: '',
     instructions: '',
     order_type: 'lab',
     loinc_code: '',
@@ -111,7 +121,7 @@ export function EncounterDetailPage() {
 
   const canUpdate = hasPermission('clinical.update')
   const canCreate = hasPermission('clinical.create')
-  const canViewLab = hasPermission('lab.view')
+  const canViewLab = hasPermission('clinical.view')
   const canViewPatients = hasPermission('patients.view')
   const canSummarize = hasPermission('ai_assistant.summarize')
   const canEditRecords = Boolean(
@@ -164,8 +174,10 @@ export function EncounterDetailPage() {
         setOrders(encounterOrders)
         if (canViewLab && encounterOrders.some((order) => order.order_type === 'lab')) {
           try {
-            const resultResponse = await apiClient.get<LabResult[]>('/api/diagnostics/results/')
-            setResults(resultResponse.data.filter((result) => encounterOrders.some((order) => order.id === result.clinical_order)))
+            const resultResponses = await Promise.all(encounterOrders.filter((order) => order.order_type === 'lab').map(
+              (order) => apiClient.get<LabResult[]>(`/api/clinical/orders/${order.id}/published-results/`),
+            ))
+            setResults(resultResponses.flatMap((response) => response.data))
           } catch {
             nextScopeErrors.push('lab results')
           }
@@ -255,9 +267,10 @@ export function EncounterDetailPage() {
         dosage: prescriptionForm.dosage.trim(),
         frequency: prescriptionForm.frequency.trim(),
         duration_days: Number(prescriptionForm.duration_days),
+        quantity_prescribed: Number(prescriptionForm.quantity_prescribed),
         instructions: prescriptionForm.instructions.trim(),
       })
-      setPrescriptionForm({ medication_name: '', dosage: '', frequency: '', duration_days: '', instructions: '' })
+      setPrescriptionForm({ medication_name: '', dosage: '', frequency: '', duration_days: '', quantity_prescribed: '', instructions: '' })
       setSuccess('تمت إضافة الوصفة الطبية.')
       await loadEncounter()
     } catch (error) {
@@ -298,6 +311,68 @@ export function EncounterDetailPage() {
     }
   }
 
+  async function findLabs(search = '') {
+    try {
+      const { data } = await apiClient.get<LabOption[]>('/api/clinical/orders/lab-options/', { params: { search } })
+      setLabOptions(data)
+    } catch (error) { setActionError(getApiErrorMessage(error)) }
+  }
+
+  async function openRouting(order: ClinicalOrder) {
+    setRoutingOrder(order); setLabTarget(String(order.assigned_organization ?? '')); setLabSearch('')
+    setActionError(''); setLabOptions([])
+    await findLabs()
+  }
+
+  async function routeLab(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!routingOrder || !labTarget) return
+    setIsSaving(true); setActionError('')
+    try {
+      await apiClient.post(`/api/clinical/orders/${routingOrder.id}/route-lab/`, { organization: Number(labTarget) })
+      setRoutingOrder(null); setSuccess('تم توجيه الطلب إلى المختبر المحدد.')
+      await loadEncounter()
+    } catch (error) { setActionError(getApiErrorMessage(error)) }
+    finally { setIsSaving(false) }
+  }
+
+  async function findPharmacies(search = '') {
+    try {
+      const { data } = await apiClient.get<LabOption[]>('/api/clinical/prescriptions/pharmacy-options/', { params: { search } })
+      setLabOptions(data)
+    } catch (error) { setActionError(getApiErrorMessage(error)) }
+  }
+
+  async function openPharmacyRouting(prescription: Prescription) {
+    setRoutingPrescription(prescription)
+    setLabTarget(String(prescription.assigned_organization ?? '')); setLabSearch(''); setLabOptions([]); setActionError('')
+    await findPharmacies()
+  }
+
+  async function routePharmacy(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!routingPrescription || !labTarget) return
+    setIsSaving(true); setActionError('')
+    try {
+      await apiClient.post(`/api/clinical/prescriptions/${routingPrescription.id}/route-pharmacy/`, { organization: Number(labTarget) })
+      setRoutingPrescription(null); setSuccess('تم توجيه الوصفة إلى الصيدلية المحددة.')
+      await loadEncounter()
+    } catch (error) { setActionError(getApiErrorMessage(error)) }
+    finally { setIsSaving(false) }
+  }
+
+  async function saveLegacyQuantity(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!quantityPrescription) return
+    setIsSaving(true); setActionError('')
+    try {
+      await apiClient.post(`/api/clinical/prescriptions/${quantityPrescription.id}/set-quantity/`, { quantity_prescribed: Number(legacyQuantity) })
+      setQuantityPrescription(null); setSuccess('تم تحديد كمية الوصفة.')
+      await loadEncounter()
+    } catch (error) { setActionError(getApiErrorMessage(error)) }
+    finally { setIsSaving(false) }
+  }
+
   function startEditingDiagnosis(diagnosis: Diagnosis) {
     setEditingRecord({ kind: 'diagnosis', id: diagnosis.id })
     setRecordEditForm({
@@ -317,6 +392,7 @@ export function EncounterDetailPage() {
       dosage: prescription.dosage,
       frequency: prescription.frequency,
       duration_days: String(prescription.duration_days),
+      quantity_prescribed: String(prescription.quantity_prescribed ?? ''),
       instructions: prescription.instructions,
     })
     setActionError('')
@@ -353,6 +429,7 @@ export function EncounterDetailPage() {
             dosage: recordEditForm.dosage.trim(),
             frequency: recordEditForm.frequency.trim(),
             duration_days: Number(recordEditForm.duration_days),
+            quantity_prescribed: Number(recordEditForm.quantity_prescribed),
             instructions: recordEditForm.instructions.trim(),
           }
         : {
@@ -459,6 +536,7 @@ export function EncounterDetailPage() {
           <span><span className="font-semibold text-slate-800">القسم:</span> {encounter.department}</span>
           <span><span className="font-semibold text-slate-800">مقدم الرعاية:</span> {encounter.provider}</span>
           <span><span className="font-semibold text-slate-800">تاريخ البدء:</span> {formatDateTime(encounter.started_at)}</span>
+          {encounter.appointment && <span>موعد مرتبط #{encounter.appointment}</span>}
         </div>
         <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700"><ShieldIcon /> وصول مقيّد للمريض</span>
       </div>
@@ -499,7 +577,7 @@ export function EncounterDetailPage() {
             <div className="flex flex-wrap items-end justify-between gap-3">
               <label className="block min-w-48">
                 <span className="mb-1.5 block text-sm font-semibold text-slate-700">حالة الزيارة</span>
-                <select disabled={!canEditRecords} value={status} onChange={(event) => {
+                <ModernSelect disabled={!canEditRecords} value={status} onChange={(event) => {
                   const nextStatus = event.target.value as EncounterStatus
                   if (nextStatus === 'completed' || nextStatus === 'cancelled') {
                     setPendingEncounterStatus(nextStatus)
@@ -507,11 +585,11 @@ export function EncounterDetailPage() {
                     setStatus(nextStatus)
                   }
                 }} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500">
-                  <option value="scheduled">مجدولة</option>
+                  {!encounter.appointment && <option value="scheduled">مجدولة</option>}
                   <option value="in_progress">قيد التنفيذ</option>
                   <option value="completed">مكتملة</option>
                   <option value="cancelled">ملغاة</option>
-                </select>
+                </ModernSelect>
               </label>
               {canEditRecords && <PrimaryButton type="submit" disabled={isSaving}><Save size={16} />{isSaving ? 'جارٍ الحفظ…' : 'حفظ الملف'}</PrimaryButton>}
               {!canUpdate && <p className="text-xs text-slate-500">يتطلب التعديل صلاحية <code>clinical.update</code>.</p>}
@@ -560,6 +638,7 @@ export function EncounterDetailPage() {
                 <FormInput label="الجرعة" required value={prescriptionForm.dosage} onChange={(value) => setPrescriptionForm({ ...prescriptionForm, dosage: value })} placeholder="مثال: 500 mg" />
                 <FormInput label="معدل الاستخدام" required value={prescriptionForm.frequency} onChange={(value) => setPrescriptionForm({ ...prescriptionForm, frequency: value })} placeholder="مثال: مرتين يوميًا" />
                 <FormInput label="المدة (بالأيام)" type="number" min="1" required value={prescriptionForm.duration_days} onChange={(value) => setPrescriptionForm({ ...prescriptionForm, duration_days: value })} placeholder="7" />
+                <FormInput label="الكمية الإجمالية للصرف" type="number" min="1" required value={prescriptionForm.quantity_prescribed} onChange={(value) => setPrescriptionForm({ ...prescriptionForm, quantity_prescribed: value })} />
                 <FormInput label="التعليمات" value={prescriptionForm.instructions} onChange={(value) => setPrescriptionForm({ ...prescriptionForm, instructions: value })} placeholder="تعليمات إضافية (اختياري)" />
                 <div className="flex items-end"><PrimaryButton type="submit" disabled={isSaving}><Pill size={15} />إصدار الوصفة</PrimaryButton></div>
               </form>
@@ -570,9 +649,12 @@ export function EncounterDetailPage() {
               <div className="space-y-3">
                 {prescriptions.map((prescription) => (
                   <article key={prescription.id} className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-slate-200 p-4">
-                    <div><p className="font-semibold text-slate-900">{prescription.medication_name} · {prescription.dosage}</p><p className="mt-1 text-sm text-slate-600">{prescription.frequency} لمدة {prescription.duration_days} يومًا</p>{prescription.instructions && <p className="mt-1 text-xs text-slate-500">{prescription.instructions}</p>}</div>
+                    <div><p className="font-semibold text-slate-900">{prescription.medication_name} · {prescription.dosage}</p><p className="mt-1 text-sm text-slate-600">{prescription.frequency} لمدة {prescription.duration_days} يومًا</p><p className="mt-1 text-xs text-slate-500">الكمية الموصوفة · {prescription.quantity_prescribed ?? 'غير محددة'}{prescription.assigned_organization ? ` · صيدلية رقم ${prescription.assigned_organization}` : ''}</p>{prescription.instructions && <p className="mt-1 text-xs text-slate-500">{prescription.instructions}</p>}</div>
                     <div className="flex flex-wrap items-center gap-2">
                       <StatusBadge value={prescription.status} />
+                      {canUpdate && prescription.status === 'active' && (prescription.quantity_prescribed == null
+                        ? <SecondaryButton onClick={() => { setQuantityPrescription(prescription); setLegacyQuantity(''); setActionError('') }}>تحديد الكمية</SecondaryButton>
+                        : <SecondaryButton onClick={() => void openPharmacyRouting(prescription)}>توجيه للصيدلية</SecondaryButton>)}
                       {canEditRecords && prescription.status === 'active' && <div className="flex gap-2 whitespace-nowrap"><SecondaryButton disabled={isSaving} onClick={() => startEditingPrescription(prescription)}><Pencil size={14} />تعديل</SecondaryButton><SecondaryButton disabled={isSaving} onClick={() => setPendingRecordAction({ kind: 'prescription', id: prescription.id, label: prescription.medication_name })} className="text-rose-700"><Ban size={14} />إلغاء</SecondaryButton></div>}
                     </div>
                   </article>
@@ -612,10 +694,13 @@ export function EncounterDetailPage() {
                             <StatusBadge value={order.priority} />
                           </div>
                           <p className="mt-1 text-xs text-slate-500">الطلب رقم {order.id}{order.loinc_code ? ` · LOINC ${order.loinc_code}` : ''} · أُنشئ في {formatDateTime(order.created_at)}</p>
+                          {order.assigned_organization && <p className="mt-1 text-xs text-teal-700">منشأة المختبر المحددة #{order.assigned_organization}</p>}
                           {order.notes && <p className="mt-2 text-sm text-slate-600">{order.notes}</p>}
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
                           <StatusBadge value={order.status} />
+                          {canUpdate && order.order_type === 'lab' && order.status === 'pending' &&
+                            <SecondaryButton disabled={isSaving} onClick={() => void openRouting(order)}>توجيه للمختبر</SecondaryButton>}
                           {canEditRecords && order.status === 'pending' && orderResults.length === 0 && <div className="flex gap-2 whitespace-nowrap"><SecondaryButton disabled={isSaving} onClick={() => startEditingOrder(order)}><Pencil size={14} />تعديل</SecondaryButton><SecondaryButton disabled={isSaving} onClick={() => setPendingRecordAction({ kind: 'order', id: order.id, label: order.test_name })} className="text-rose-700"><Ban size={14} />إلغاء</SecondaryButton></div>}
                         </div>
                       </div>
@@ -641,7 +726,7 @@ export function EncounterDetailPage() {
                         </div>
                       )}
                       {order.order_type === 'lab' && order.status === 'completed' && orderResults.length === 0 && (
-                        <p className="mt-3 text-xs text-slate-500">{canViewLab ? 'لا توجد نتيجة مرفقة.' : 'يتطلب عرض تفاصيل النتائج صلاحية lab.view.'}</p>
+                        <p className="mt-3 text-xs text-slate-500">لا توجد نتيجة معتمدة متاحة للعرض.</p>
                       )}
                     </article>
                   )
@@ -691,6 +776,7 @@ export function EncounterDetailPage() {
                 <FormInput label="الجرعة" required value={recordEditForm.dosage} onChange={(value) => setRecordEditForm({ ...recordEditForm, dosage: value })} />
                 <FormInput label="معدل الاستخدام" required value={recordEditForm.frequency} onChange={(value) => setRecordEditForm({ ...recordEditForm, frequency: value })} />
                 <FormInput label="المدة (بالأيام)" required type="number" min="1" value={recordEditForm.duration_days} onChange={(value) => setRecordEditForm({ ...recordEditForm, duration_days: value })} />
+                <FormInput label="الكمية الإجمالية للصرف" required type="number" min="1" value={recordEditForm.quantity_prescribed} onChange={(value) => setRecordEditForm({ ...recordEditForm, quantity_prescribed: value })} />
                 <FormInput label="التعليمات" value={recordEditForm.instructions} onChange={(value) => setRecordEditForm({ ...recordEditForm, instructions: value })} />
               </>
             )}
@@ -711,6 +797,41 @@ export function EncounterDetailPage() {
           </form>
         </Modal>
       )}
+      {quantityPrescription && <Modal title="تحديد كمية الوصفة" onClose={() => { if (!isSaving) setQuantityPrescription(null) }}>
+        <form className="space-y-4" onSubmit={(event) => void saveLegacyQuantity(event)}>
+          <p className="text-sm text-slate-600">{quantityPrescription.medication_name} · أدخل الكمية الإجمالية المعتمدة للصرف.</p>
+          <FormInput label="الكمية الإجمالية" type="number" min="1" required value={legacyQuantity} onChange={setLegacyQuantity} />
+          {actionError && <ErrorAlert>{actionError}</ErrorAlert>}
+          <PrimaryButton type="submit" disabled={isSaving}>حفظ الكمية</PrimaryButton>
+        </form>
+      </Modal>}
+      {routingPrescription && <Modal title="توجيه الوصفة للصيدلية" onClose={() => { if (!isSaving) setRoutingPrescription(null) }}>
+        <form className="space-y-4" onSubmit={(event) => void routePharmacy(event)}>
+          <p className="text-sm text-slate-600">{routingPrescription.medication_name} · اختر صيدلية واحدة لاستلام الوصفة بعد توفر إذن المريض.</p>
+          <FormInput label="البحث عن صيدلية" value={labSearch} onChange={(value) => { setLabSearch(value); void findPharmacies(value) }} />
+          <ModernSelect required value={labTarget} onChange={(event) => setLabTarget(event.target.value)} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
+            <option value="">اختر الصيدلية</option>
+            {labOptions.map((item) => <option key={item.id} value={item.id}>{item.name}{item.governorate ? ` · ${item.governorate}` : ''}</option>)}
+          </ModernSelect>
+          {actionError && <ErrorAlert>{actionError}</ErrorAlert>}
+          <PrimaryButton type="submit" disabled={isSaving || !labTarget}>توجيه الوصفة</PrimaryButton>
+        </form>
+      </Modal>}
+      {routingOrder && <Modal title="توجيه طلب المختبر" onClose={() => { if (!isSaving) setRoutingOrder(null) }}>
+        <form className="space-y-4" onSubmit={(event) => void routeLab(event)}>
+          <p className="text-sm text-slate-600">{routingOrder.test_name} · اختر منشأة واحدة لاستلام الطلب.</p>
+          <div className="flex gap-2">
+            <input value={labSearch} onChange={(event) => setLabSearch(event.target.value)} placeholder="ابحث عن المختبر" className="min-w-0 flex-1 rounded-xl border px-3" />
+            <SecondaryButton onClick={() => void findLabs(labSearch)}>بحث</SecondaryButton>
+          </div>
+          <ModernSelect required value={labTarget} onChange={(event) => setLabTarget(event.target.value)}>
+            <option value="">اختر المختبر</option>
+            {labOptions.map((lab) => <option key={lab.id} value={lab.id}>{lab.name}{lab.governorate ? ` · ${lab.governorate}` : ''}</option>)}
+          </ModernSelect>
+          {actionError && <ErrorAlert>{actionError}</ErrorAlert>}
+          <PrimaryButton type="submit" disabled={isSaving || !labTarget || !labOptions.some((lab) => String(lab.id) === labTarget)}>توجيه الطلب</PrimaryButton>
+        </form>
+      </Modal>}
       {pendingRecordAction && (
         <ConfirmationDialog
           message={pendingRecordAction.kind === 'diagnosis'
@@ -785,9 +906,9 @@ function FormSelect({
   return (
     <label className="block">
       <span className="mb-1.5 block text-sm font-semibold text-slate-700">{label}</span>
-      <select value={value} onChange={(event) => onChange(event.target.value)} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:border-teal-500 focus:ring-4 focus:ring-teal-500/10">
+      <ModernSelect value={value} onChange={(event) => onChange(event.target.value)} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:border-teal-500 focus:ring-4 focus:ring-teal-500/10">
         {options.map(([optionValue, optionLabel]) => <option key={optionValue} value={optionValue}>{optionLabel}</option>)}
-      </select>
+      </ModernSelect>
     </label>
   )
 }

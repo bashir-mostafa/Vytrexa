@@ -9,6 +9,7 @@ export type EncounterStatus = 'scheduled' | 'in_progress' | 'completed' | 'cance
 
 export interface Encounter {
   id: number
+  appointment: number | null
   organization: number
   department: number
   patient: number
@@ -49,6 +50,8 @@ export interface Prescription {
   dosage: string
   frequency: string
   duration_days: number
+  quantity_prescribed: number | null
+  assigned_organization: number | null
   instructions: string
   status: 'active' | 'dispensed' | 'cancelled'
   deleted_at: string | null
@@ -62,6 +65,7 @@ export interface ClinicalOrder {
   encounter: number
   patient: number
   ordered_by: number
+  assigned_organization: number | null
   order_type: 'lab' | 'radiology' | 'procedure'
   loinc_code: string | null
   test_name: string

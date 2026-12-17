@@ -18,18 +18,9 @@ class Organization(models.Model):
     """
     Represents a tenant organization (e.g., hospital, clinic, lab, pharmacy, HQ).
     """
-    ORG_TYPE_CHOICES = [
-        ('hq', 'HQ'),
-        ('directorate', 'Health Directorate'),
-        ('district', 'Health District'),
-        ('hospital', 'Hospital'),
-        ('clinic', 'Clinic'),
-        ('lab', 'Lab'),
-        ('pharmacy', 'Pharmacy'),
-    ]
-
     name = models.CharField(max_length=255)
-    org_type = models.CharField(max_length=20, choices=ORG_TYPE_CHOICES)
+    governorate = models.CharField(max_length=100, blank=True, default='', db_default='')
+    org_type = models.CharField(max_length=50)
     parent = models.ForeignKey(
         'self',
         on_delete=models.SET_NULL,
@@ -54,6 +45,34 @@ class Organization(models.Model):
 
     def __str__(self):
         return f"{self.name} ({self.org_type})"
+
+
+class Governorate(models.Model):
+    name = models.CharField(max_length=100, unique=True)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        db_table = 'governorate'
+        ordering = ['name']
+
+    def __str__(self):
+        return self.name
+
+
+class FacilityType(models.Model):
+    code = models.CharField(max_length=50, unique=True)
+    name = models.CharField(max_length=120)
+    description = models.TextField(blank=True, default='')
+    default_modules = models.JSONField(default=dict)
+    is_active = models.BooleanField(default=True)
+    is_system = models.BooleanField(default=False)
+    allowed_modules = models.JSONField(default=list)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'facility_type'
+        ordering = ['name', 'id']
 
 
 class TenantModel(models.Model):

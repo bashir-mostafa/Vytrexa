@@ -67,6 +67,10 @@ export const roleLabels: Record<string, string> = {
 }
 
 export const permissionLabels: Record<string, string> = {
+  'facility_types.view': 'عرض أنواع المنشآت',
+  'facility_types.create': 'إضافة أنواع المنشآت',
+  'facility_types.update': 'تعديل أنواع المنشآت',
+  'facility_types.delete': 'حذف أنواع المنشآت',
   'patients.view': 'عرض سجلات المرضى',
   'patients.create': 'تسجيل المرضى',
   'patients.manage': 'إدارة ربط المرضى',
@@ -113,6 +117,10 @@ export const permissionLabels: Record<string, string> = {
 }
 
 export const systemPermissionCodes = [
+  'facility_types.view',
+  'facility_types.create',
+  'facility_types.update',
+  'facility_types.delete',
   'patients.view',
   'patients.create',
   'patients.manage',

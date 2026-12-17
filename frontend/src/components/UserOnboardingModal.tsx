@@ -1,3 +1,4 @@
+import { ModernSelect } from './ModernSelect'
 import { useState, useCallback, useEffect } from 'react'
 import { Modal, PrimaryButton, SecondaryButton, ErrorAlert, SuccessAlert, LoadingState } from './OperationalUI'
 import { apiClient, getApiErrorMessage } from '../api/client'
@@ -23,6 +24,8 @@ interface OnboardingFormData {
   must_change_password: boolean
   link_existing: boolean
   selected_permission_group_ids: number[]
+  professional_license: { license_number: string; specialty: string; expires_at: string; issuing_authority: string }
+  professional_governorate: string
 }
 
 export function UserOnboardingModal({
@@ -30,11 +33,15 @@ export function UserOnboardingModal({
   onClose,
   activeOrganization,
   defaultOrganizationId,
+  professionalRole = false,
+  organizations = [],
 }: {
   isOpen: boolean
   onClose: () => void
   activeOrganization?: OrganizationInfo
   defaultOrganizationId?: number | null
+  professionalRole?: boolean
+  organizations?: OrganizationInfo[]
 }) {
   const [form, setForm] = useState<OnboardingFormData>({
     full_name: '',
@@ -46,6 +53,8 @@ export function UserOnboardingModal({
     must_change_password: true,
     link_existing: false,
     selected_permission_group_ids: [],
+    professional_license: { license_number: '', specialty: '', expires_at: '', issuing_authority: '' },
+    professional_governorate: '',
   })
 
   const [error, setError] = useState<string>('')
@@ -112,6 +121,8 @@ export function UserOnboardingModal({
         is_primary: form.is_primary,
         must_change_password: form.must_change_password,
         link_existing: form.link_existing,
+        professional_license: professionalRole ? form.professional_license : undefined,
+        professional_governorate: professionalRole ? form.professional_governorate : undefined,
       })
 
       setSuccess('تم إنشاء المستخدم والمنشأة بنجاح.')
@@ -125,6 +136,8 @@ export function UserOnboardingModal({
         must_change_password: true,
         link_existing: false,
         selected_permission_group_ids: [],
+        professional_license: { license_number: '', specialty: '', expires_at: '', issuing_authority: '' },
+        professional_governorate: '',
       })
       onClose()
     } catch (error: any) {
@@ -162,6 +175,9 @@ export function UserOnboardingModal({
         className="space-y-6 p-6"
         onSubmit={handleSubmit}
       >
+        {professionalRole && <label className="block text-sm font-semibold">المحافظة<ModernSelect value={form.professional_governorate} onChange={event=>setForm(current=>({...current,professional_governorate:event.target.value,organization_id:undefined}))} className="mt-1 h-10 w-full rounded-lg border px-3"><option value="">اختر المحافظة</option>{['دمشق','ريف دمشق','حلب','حمص','حماة','اللاذقية','طرطوس','إدلب','الحسكة','دير الزور','الرقة','درعا','السويداء','القنيطرة'].map(name=><option key={name}>{name}</option>)}</ModernSelect></label>}
+        {professionalRole && <label className="block text-sm font-semibold">المنشأة<ModernSelect required value={form.organization_id ?? ''} onChange={event=>setForm(current=>({...current,organization_id:Number(event.target.value)||undefined,department_id:undefined}))} className="mt-1 h-10 w-full rounded-lg border px-3"><option value="">اختر المنشأة</option>{organizations.filter(org=>!form.professional_governorate || org.governorate===form.professional_governorate).map(org=><option key={org.id} value={org.id}>{org.name}</option>)}</ModernSelect></label>}
+        {professionalRole && <fieldset className="space-y-3 rounded-xl border border-teal-100 bg-teal-50/50 p-4"><legend className="px-2 text-sm font-bold text-teal-900">بيانات الترخيص المهني</legend><div className="grid gap-3 sm:grid-cols-2"><label className="text-sm">رقم الترخيص<input required value={form.professional_license.license_number} onChange={e=>setForm(p=>({...p,professional_license:{...p.professional_license,license_number:e.target.value}}))} className="mt-1 h-10 w-full rounded-lg border px-3"/></label><label className="text-sm">الاختصاص / المهنة<input required value={form.professional_license.specialty} onChange={e=>setForm(p=>({...p,professional_license:{...p.professional_license,specialty:e.target.value}}))} className="mt-1 h-10 w-full rounded-lg border px-3" placeholder="طبيب أطفال، صيدلي، فني مخبر"/></label><label className="text-sm">تاريخ انتهاء الترخيص<input required type="date" value={form.professional_license.expires_at} onChange={e=>setForm(p=>({...p,professional_license:{...p.professional_license,expires_at:e.target.value}}))} className="mt-1 h-10 w-full rounded-lg border px-3"/></label><label className="text-sm">جهة إصدار الترخيص<input required value={form.professional_license.issuing_authority} onChange={e=>setForm(p=>({...p,professional_license:{...p.professional_license,issuing_authority:e.target.value}}))} className="mt-1 h-10 w-full rounded-lg border px-3"/></label></div></fieldset>}
         {/* Full Name */}
         <div>
           <label className="block text-sm font-semibold text-slate-700 mb-1.5">
@@ -200,7 +216,7 @@ export function UserOnboardingModal({
           <input type="checkbox" checked={form.link_existing} onChange={(event) => setForm((prev) => ({ ...prev, link_existing: event.target.checked }))} />
           ربط مستخدم موجود بدل إنشاء حساب جديد
         </label>
-        {form.link_existing && <div className="rounded-xl border border-indigo-200 p-3"><label className="block text-sm font-semibold text-slate-700">اختر المستخدم الموجود<input value={userSearch} onChange={(event) => setUserSearch(event.target.value)} placeholder="ابحث بالاسم أو البريد" className="mt-2 h-10 w-full rounded-lg border px-3 text-sm" /></label><select required={!form.email} value={form.email} onChange={(event) => { const user = matchingUsers.find((item) => item.email === event.target.value); setForm((prev) => ({ ...prev, email: event.target.value, full_name: user?.full_name ?? prev.full_name })) }} className="mt-2 h-10 w-full rounded-lg border bg-white px-3 text-sm"><option value="">اختر حسابًا</option>{matchingUsers.map((user) => <option key={user.id} value={user.email}>{user.full_name} · {user.email}</option>)}</select></div>}
+        {form.link_existing && <div className="rounded-xl border border-indigo-200 p-3"><label className="block text-sm font-semibold text-slate-700">اختر المستخدم الموجود<input value={userSearch} onChange={(event) => setUserSearch(event.target.value)} placeholder="ابحث بالاسم أو البريد" className="mt-2 h-10 w-full rounded-lg border px-3 text-sm" /></label><ModernSelect required={!form.email} value={form.email} onChange={(event) => { const user = matchingUsers.find((item) => item.email === event.target.value); setForm((prev) => ({ ...prev, email: event.target.value, full_name: user?.full_name ?? prev.full_name })) }} className="mt-2 h-10 w-full rounded-lg border bg-white px-3 text-sm"><option value="">اختر حسابًا</option>{matchingUsers.map((user) => <option key={user.id} value={user.email}>{user.full_name} · {user.email}</option>)}</ModernSelect></div>}
 
         {/* Password */}
         {!form.link_existing && activeOrganization?.id ? (
@@ -233,14 +249,14 @@ export function UserOnboardingModal({
             <label className="block text-sm font-semibold text-slate-700 mb-1.5">
               المنشأة
             </label>
-            <select
+            <ModernSelect
               value={form.organization_id ?? ''}
               onChange={(e) => handleOrgChange(Number(e.target.value) || undefined)}
               className="h-10 w-full rounded-xl border border-slate-200 px-3 text-sm"
             >
               <option value="">اختر منشأة</option>
               {/* Organizations will be populated from context */}
-            </select>
+            </ModernSelect>
           </div>
         )}
 
@@ -250,7 +266,7 @@ export function UserOnboardingModal({
             <label className="block text-sm font-semibold text-slate-700 mb-1.5">
               القسم
             </label>
-            <select
+            <ModernSelect
               value={form.department_id ?? ''}
               onChange={(e) =>
                 setForm((prev) => ({ ...prev, department_id: Number(e.target.value) || undefined }))
@@ -258,7 +274,7 @@ export function UserOnboardingModal({
               className="h-10 w-full rounded-xl border border-slate-200 px-3 text-sm"
             >
               <option value="">لا asign القسم</option>
-            </select>
+            </ModernSelect>
           </div>
         )}
 

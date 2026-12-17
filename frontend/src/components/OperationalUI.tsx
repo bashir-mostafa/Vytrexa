@@ -264,6 +264,7 @@ const statusLabels: Record<string, string> = {
   revoked: 'ملغي',
   rejected: 'مرفوض',
   cancelled: 'ملغى',
+  no_show: 'لم يحضر',
   expired: 'منتهي الصلاحية',
   differential: 'تفريقي',
   primary: 'أساسي',

@@ -1,3 +1,4 @@
+import { ModernSelect } from '../../components/ModernSelect'
 import { Activity, Plus } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -149,17 +150,17 @@ export function EncountersPage() {
         <div className="mb-5 grid gap-3 rounded-xl bg-slate-50 p-4 sm:grid-cols-2 lg:grid-cols-5">
           <label className="block">
             <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">الحالة</span>
-            <select value={filters.status} onChange={(event) => setFilters({ ...filters, status: event.target.value })} className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm">
+            <ModernSelect value={filters.status} onChange={(event) => setFilters({ ...filters, status: event.target.value })} className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm">
               <option value="">كل الحالات</option>
               {encounterStatuses.map((status) => <option key={status} value={status}>{getStatusLabel(status)}</option>)}
-            </select>
+            </ModernSelect>
           </label>
           <label className="block">
             <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">نوع الزيارة</span>
-            <select value={filters.type} onChange={(event) => setFilters({ ...filters, type: event.target.value })} className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm">
+            <ModernSelect value={filters.type} onChange={(event) => setFilters({ ...filters, type: event.target.value })} className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm">
               <option value="">كل الأنواع</option>
               {encounterTypes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
+            </ModernSelect>
           </label>
           <label className="block">
             <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">معرّف مقدم الرعاية</span>
@@ -227,17 +228,17 @@ export function EncountersPage() {
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="block">
                 <span className="mb-1.5 block text-sm font-semibold text-slate-700">القسم</span>
-                <select required value={departmentId} onChange={(event) => setDepartmentId(event.target.value)} className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
+                <ModernSelect required value={departmentId} onChange={(event) => setDepartmentId(event.target.value)} className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
                   <option value="">اختر قسمًا</option>
                   {departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}
-                </select>
+                </ModernSelect>
                 {departments.length === 0 && <span className="mt-1 block text-xs text-amber-700">لا توجد أقسام نشطة متاحة في هذه المنشأة.</span>}
               </label>
               <label className="block">
                 <span className="mb-1.5 block text-sm font-semibold text-slate-700">نوع الزيارة</span>
-                <select value={encounterType} onChange={(event) => setEncounterType(event.target.value as EncounterType)} className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
+                <ModernSelect value={encounterType} onChange={(event) => setEncounterType(event.target.value as EncounterType)} className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
                   {encounterTypes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                </select>
+                </ModernSelect>
               </label>
             </div>
             <label className="block">

@@ -1,10 +1,14 @@
-import { ArrowUpRight, BadgeCheck, Building2, KeyRound, UsersRound } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { useFacilityTypeLabel } from '../hooks/useFacilityTypeLabel'
+import { ArrowUpRight, BadgeCheck, BedDouble, Building2, CalendarDays, KeyRound, UsersRound } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import { apiClient } from '../api/client'
 import { isNavigationItemAvailable, navigationItems } from '../config/navigation'
 import { useAuth } from '../context/AuthContext'
-import { facilityTypeLabels, permissionLabels, roleLabel } from '../utils/labels'
+import { permissionLabels, roleLabel } from '../utils/labels'
 
 export function DashboardPage() {
+  const getTypeLabel = useFacilityTypeLabel()
   const auth = useAuth()
   const availableModules = navigationItems.filter((item) =>
     isNavigationItemAvailable(item, auth),
@@ -13,6 +17,12 @@ export function DashboardPage() {
     .filter(([, enabled]) => enabled)
     .map(([permission]) => permission)
   const displayName = auth.user?.full_name?.trim().split(/\s+/)[0] ?? ''
+  const [metrics, setMetrics] = useState<Record<string, string | number> | null>(null)
+
+  useEffect(() => {
+    if (!auth.activeOrganization) return
+    void apiClient.get('/api/core/dashboard/').then((response) => setMetrics(response.data)).catch(() => setMetrics(null))
+  }, [auth.activeOrganization])
 
   return (
     <div className="space-y-8">
@@ -34,7 +44,7 @@ export function DashboardPage() {
             </p>
             <p className="mt-0.5 text-xs text-teal-100/70">
               {auth.activeOrganization
-                ? facilityTypeLabels[auth.activeOrganization.org_type] ?? 'منشأة'
+                ? getTypeLabel(auth.activeOrganization.org_type)
                 : 'لا توجد منشأة نشطة'}
             </p>
           </div>
@@ -67,6 +77,15 @@ export function DashboardPage() {
           detail={auth.organizations.length > 1 ? 'متاحة عبر محدد المنشأة' : 'المنشأة المعيّنة'}
         />
       </section>
+
+      {metrics && (
+        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <MetricCard icon={CalendarDays} label="مواعيد اليوم" value={metrics.appointments_today ?? 0} detail={`قيد المتابعة: ${metrics.appointments_pending ?? 0}`} />
+          <MetricCard icon={BedDouble} label="الأسرة المتاحة" value={metrics.beds_available ?? 0} detail={`المشغولة: ${metrics.beds_occupied ?? 0}`} />
+          <MetricCard icon={UsersRound} label="الزيارات النشطة" value={metrics.encounters_active ?? 0} detail={`تحاليل بانتظار الاعتماد: ${metrics.lab_pending ?? 0}`} />
+          <MetricCard icon={KeyRound} label="إجمالي غير المدفوع" value={String(metrics.unpaid_total ?? 0)} detail={`تنبيهات المخزون: ${metrics.inventory_low ?? 0}`} />
+        </section>
+      )}
 
       <section>
         <div className="flex flex-wrap items-end justify-between gap-3">
@@ -160,6 +179,19 @@ function SummaryCard({
       </div>
       <p className="mt-4 truncate text-xl font-semibold text-slate-900">{value}</p>
       <p className="mt-1 truncate text-xs text-slate-500">{detail}</p>
+    </article>
+  )
+}
+
+function MetricCard({ icon: Icon, label, value, detail }: { icon: typeof BedDouble; label: string; value: string | number; detail: string }) {
+  return (
+    <article className="rounded-2xl border border-teal-100 bg-teal-50/60 p-5 shadow-sm">
+      <div className="flex items-start justify-between">
+        <p className="text-sm font-medium text-teal-900">{label}</p>
+        <Icon size={18} className="text-teal-700" aria-hidden="true" />
+      </div>
+      <p className="mt-4 text-2xl font-semibold text-slate-900">{value}</p>
+      <p className="mt-1 text-xs text-slate-600">{detail}</p>
     </article>
   )
 }

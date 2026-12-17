@@ -1,3 +1,4 @@
+from tests.rls_fixtures import create_fixture_department, execute_as_fixture_admin
 from datetime import timedelta
 from uuid import uuid4
 
@@ -5,14 +6,16 @@ import pytest
 from django.db import DatabaseError, connection, transaction
 from django.utils import timezone
 from rest_framework.test import APIClient
+from rest_framework_simplejwt.tokens import AccessToken
 
 from accounts.models import AuditLog, Membership, User
 from clinical.models import ClinicalOrder, Encounter, Prescription
 from core.context import set_current_tenant_id
 from core.models import Department, Organization
-from diagnostics.models import LabResult
+from diagnostics.models import LabResult, LabResultRevision
 from patients.models import Consent, MasterPatient, PatientLink
 from pharmacy.models import MedicationDispense
+from operations.models import MedicationStock
 
 pytestmark = pytest.mark.django_db
 
@@ -31,7 +34,7 @@ FULFILLMENT_PERMISSIONS = {
 
 def create_organization(name, org_type):
     with connection.cursor() as cursor:
-        cursor.execute(
+        execute_as_fixture_admin(cursor,
             """
             INSERT INTO organization
                 (name, org_type, enabled_modules, is_active, deleted_at, created_at, updated_at)
@@ -71,13 +74,13 @@ def fulfillment_world(db):
             is_active=True,
         )
     set_current_tenant_id(lab_org.pk)
-    lab_department = Department.objects.create(
+    lab_department = create_fixture_department(
         organization=lab_org,
         name='Diagnostics',
         code=f'LAB-{suffix[:8]}',
     )
     set_current_tenant_id(clinic_org.pk)
-    clinic_department = Department.objects.create(
+    clinic_department = create_fixture_department(
         organization=clinic_org,
         name='Primary Care',
         code=f'PC-{suffix[:8]}',
@@ -90,6 +93,14 @@ def fulfillment_world(db):
 def api_for(user):
     client = APIClient()
     client.force_authenticate(user=user)
+    return client
+
+
+def token_api_for(user, organization):
+    token = AccessToken.for_user(user)
+    token['org_id'] = organization.pk
+    client = APIClient()
+    client.credentials(HTTP_AUTHORIZATION=f'Bearer {token}')
     return client
 
 
@@ -143,8 +154,18 @@ def create_order_and_prescription(organization, user, department, patient, suffi
         dosage='10 mg',
         frequency='daily',
         duration_days=5,
+        quantity_prescribed=30,
     )
     return encounter, order, prescription
+
+
+def create_stock(organization, prescription):
+    set_current_tenant_id(organization.pk)
+    return MedicationStock.all_objects.create(
+        organization=organization, medication_name=prescription.medication_name,
+        batch_number='BATCH-123', quantity_available=100, unit_price='1.00',
+        expiry_date=timezone.localdate() + timedelta(days=30),
+    )
 
 
 def submit_lab_result(client, organization, order, result_value='98', **fields):
@@ -211,6 +232,16 @@ def test_lab_result_submission_verification_and_order_completion(fulfillment_wor
     assert verified.data['status'] == 'final'
     assert verified.data['verified_by'] == lab_user.pk
     assert ClinicalOrder.all_objects.get(pk=order.pk).status == 'completed'
+    amend_url = f"/api/diagnostics/results/{result.data['id']}/amend/"
+    assert client.post(amend_url, {'result_value': '175'}, format='json', **tenant_headers(lab_org)).status_code == 400
+    amended = client.post(amend_url, {
+        'result_value': '175', 'reason': 'Corrected transcription',
+    }, format='json', **tenant_headers(lab_org))
+    assert amended.status_code == 200 and amended.data['status'] == 'amended'
+    revision = LabResultRevision.all_objects.get(result_id=result.data['id'])
+    assert revision.previous_values['result_value'] == '180'
+    history = client.get(f"/api/diagnostics/results/{result.data['id']}/history/", **tenant_headers(lab_org))
+    assert history.status_code == 200 and history.data[0]['reason'] == 'Corrected transcription'
     assert AuditLog.objects.filter(
         organization_id=lab_org.pk,
         resource='lab_result',
@@ -333,6 +364,21 @@ def test_cross_tenant_consent_fulfillment_and_dispensing_rules(fulfillment_world
         expires_at=timezone.now() + timedelta(hours=4),
     )
     set_current_tenant_id(lab_org.pk)
+    assert submit_lab_result(lab_client, lab_org, order).status_code == 403
+    set_current_tenant_id(clinic_org.pk)
+    doctor = token_api_for(clinic_user, clinic_org)
+    options = doctor.get('/api/clinical/orders/lab-options/', {'search': lab_org.name})
+    assert options.status_code == 200 and lab_org.pk in [item['id'] for item in options.data]
+    routed = doctor.post(f'/api/clinical/orders/{order.pk}/route-lab/', {'organization': lab_org.pk}, format='json')
+    assert routed.status_code == 200, routed.data
+    pharmacy_options = doctor.get('/api/clinical/prescriptions/pharmacy-options/', {'search': lab_org.name})
+    assert pharmacy_options.status_code == 200 and lab_org.pk in [item['id'] for item in pharmacy_options.data]
+    routed_rx = doctor.post(f'/api/clinical/prescriptions/{prescription.pk}/route-pharmacy/',
+                            {'organization': lab_org.pk}, format='json')
+    assert routed_rx.status_code == 200, routed_rx.data
+    set_current_tenant_id(lab_org.pk)
+    worklist = lab_client.get('/api/diagnostics/results/worklist/', **tenant_headers(lab_org))
+    assert worklist.status_code == 200 and order.pk in [item['id'] for item in worklist.data['results']]
 
     cross_result = submit_lab_result(
         lab_client,
@@ -343,6 +389,7 @@ def test_cross_tenant_consent_fulfillment_and_dispensing_rules(fulfillment_world
         is_critical=False,
     )
     assert cross_result.status_code == 201, cross_result.data
+    assert doctor.get(f'/api/clinical/orders/{order.pk}/published-results/').data == []
     verified = lab_client.post(
         f"/api/diagnostics/results/{cross_result.data['id']}/verify/",
         {},
@@ -350,10 +397,17 @@ def test_cross_tenant_consent_fulfillment_and_dispensing_rules(fulfillment_world
         **tenant_headers(lab_org),
     )
     assert verified.status_code == 200, verified.data
+    published = doctor.get(f'/api/clinical/orders/{order.pk}/published-results/')
+    assert published.status_code == 200 and published.data[0]['result_value'] == '92'
     set_current_tenant_id(clinic_org.pk)
     assert ClinicalOrder.all_objects.get(pk=order.pk).status == 'completed'
 
     set_current_tenant_id(lab_org.pk)
+    assert create_dispense(pharmacy_client, lab_org, prescription).status_code == 400
+    stock = create_stock(lab_org, prescription)
+    worklist = pharmacy_client.get('/api/pharmacy/dispenses/worklist/', **tenant_headers(lab_org))
+    assert worklist.status_code == 200 and prescription.pk in [item['id'] for item in worklist.data['results']]
+    assert create_dispense(pharmacy_client, lab_org, prescription, quantity=31).status_code == 400
     dispensed = create_dispense(pharmacy_client, lab_org, prescription)
     assert dispensed.status_code == 201, dispensed.data
     assert dispensed.data['status'] == 'dispensed'
@@ -375,7 +429,7 @@ def test_cross_tenant_consent_fulfillment_and_dispensing_rules(fulfillment_world
     cancelled_prescription.save(update_fields=['status', 'updated_at'])
     set_current_tenant_id(lab_org.pk)
     cancelled = create_dispense(pharmacy_client, lab_org, cancelled_prescription)
-    assert cancelled.status_code == 400
+    assert cancelled.status_code == 403
 
     _, _, partial_prescription = create_order_and_prescription(
         clinic_org,
@@ -384,6 +438,11 @@ def test_cross_tenant_consent_fulfillment_and_dispensing_rules(fulfillment_world
         patient,
         'partial',
     )
+    routed_partial = doctor.post(f'/api/clinical/prescriptions/{partial_prescription.pk}/route-pharmacy/',
+                                 {'organization': lab_org.pk}, format='json')
+    assert routed_partial.status_code == 200, routed_partial.data
+    create_stock(lab_org, partial_prescription)
+    set_current_tenant_id(lab_org.pk)
     partial = create_dispense(
         pharmacy_client,
         lab_org,
@@ -392,6 +451,8 @@ def test_cross_tenant_consent_fulfillment_and_dispensing_rules(fulfillment_world
         status='partially_dispensed',
     )
     assert partial.status_code == 201, partial.data
+    assert partial.data['status'] == 'partially_dispensed'
+    assert create_dispense(pharmacy_client, lab_org, partial_prescription, quantity=26).status_code == 400
     set_current_tenant_id(clinic_org.pk)
     partial_prescription.refresh_from_db()
     assert partial_prescription.status == 'active'
@@ -439,6 +500,35 @@ def test_cross_tenant_consent_fulfillment_and_dispensing_rules(fulfillment_world
     }
 
 
+def test_legacy_prescription_quantity_and_pharmacy_scope(fulfillment_world):
+    pharmacy, pharmacist, _, clinic, doctor, department = fulfillment_world
+    patient = create_patient()
+    create_local_link(clinic, doctor, patient, 'LEGACY-RX')
+    _, _, prescription = create_order_and_prescription(clinic, doctor, department, patient, 'legacy')
+    prescription.quantity_prescribed = None
+    prescription.save(update_fields=['quantity_prescribed', 'updated_at'])
+    clinical = token_api_for(doctor, clinic)
+    pharmacy_client = token_api_for(pharmacist, pharmacy)
+    path = f'/api/clinical/prescriptions/{prescription.pk}/set-quantity/'
+    assert clinical.post(path, {'quantity_prescribed': 0}, format='json').status_code == 400
+    assert clinical.post(path, {'quantity_prescribed': 12}, format='json').status_code == 200
+    assert clinical.post(path, {'quantity_prescribed': 15}, format='json').status_code == 400
+    route = clinical.post(f'/api/clinical/prescriptions/{prescription.pk}/route-pharmacy/',
+                          {'organization': pharmacy.pk}, format='json')
+    assert route.status_code == 200
+    worklist = pharmacy_client.get('/api/pharmacy/dispenses/worklist/')
+    assert worklist.status_code == 200 and prescription.pk not in [r['id'] for r in worklist.data['results']]
+    set_current_tenant_id(clinic.pk)
+    Consent.all_objects.create(
+        patient=patient, granted_by_org=clinic, granted_to_org=pharmacy, granted_by_user=doctor,
+        scope={'prescriptions': True}, expires_at=timezone.now() + timedelta(hours=1),
+    )
+    worklist = pharmacy_client.get('/api/pharmacy/dispenses/worklist/', {'search': 'legacy'})
+    assert worklist.status_code == 200
+    row = next(r for r in worklist.data['results'] if r['id'] == prescription.pk)
+    assert row['remaining_quantity'] == 12
+
+
 def test_fulfillment_rbac_and_append_only_audit(fulfillment_world):
     lab_org, lab_user, lab_department, _, _, _ = fulfillment_world
     patient = create_patient()
@@ -469,6 +559,7 @@ def test_fulfillment_rbac_and_append_only_audit(fulfillment_world):
     allowed_client = api_for(lab_user)
     result = submit_lab_result(allowed_client, lab_org, order)
     assert result.status_code == 201, result.data
+    create_stock(lab_org, prescription)
     dispense = create_dispense(allowed_client, lab_org, prescription)
     assert dispense.status_code == 201, dispense.data
 

@@ -25,6 +25,10 @@ class Encounter(TenantModel):
         db_column='department_id',
         related_name='clinical_encounters',
     )
+    appointment = models.OneToOneField(
+        'operations.Appointment', on_delete=models.PROTECT, null=True, blank=True,
+        related_name='clinical_encounter',
+    )
     patient = models.ForeignKey(
         MasterPatient,
         on_delete=models.PROTECT,
@@ -136,6 +140,11 @@ class Prescription(TenantModel):
     dosage = models.CharField(max_length=100)
     frequency = models.CharField(max_length=100)
     duration_days = models.PositiveIntegerField()
+    quantity_prescribed = models.PositiveIntegerField(null=True, blank=True)
+    assigned_organization = models.ForeignKey(
+        'core.Organization', null=True, blank=True, on_delete=models.PROTECT,
+        related_name='assigned_prescriptions',
+    )
     instructions = models.TextField(blank=True, default='')
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='active')
     deleted_at = models.DateTimeField(null=True, blank=True)
@@ -145,6 +154,12 @@ class Prescription(TenantModel):
     class Meta:
         db_table = 'prescription'
         ordering = ['-created_at']
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(quantity_prescribed__isnull=True) | models.Q(quantity_prescribed__gt=0),
+                name='ck_rx_quantity_positive',
+            ),
+        ]
         indexes = [
             models.Index(fields=['organization', 'patient'], name='idx_rx_org_patient'),
             models.Index(fields=['encounter'], name='idx_rx_encounter'),
@@ -190,6 +205,10 @@ class ClinicalOrder(TenantModel):
         on_delete=models.PROTECT,
         db_column='ordered_by_id',
         related_name='clinical_orders',
+    )
+    assigned_organization = models.ForeignKey(
+        'core.Organization', on_delete=models.PROTECT, null=True, blank=True,
+        related_name='assigned_clinical_orders',
     )
     order_type = models.CharField(max_length=20, choices=ORDER_TYPES)
     loinc_code = models.CharField(max_length=30, null=True, blank=True)

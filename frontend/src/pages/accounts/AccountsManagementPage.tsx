@@ -1,4 +1,6 @@
+import { ModernSelect } from '../../components/ModernSelect'
 import { useEffect, useState } from 'react'
+import { useFacilityTypeLabel } from '../../hooks/useFacilityTypeLabel'
 import type { FormEvent } from 'react'
 import { Loader2, Plus, Search, Settings2, Users } from 'lucide-react'
 import { apiClient, getApiErrorMessage } from '../../api/client'
@@ -76,6 +78,7 @@ interface PendingAction {
 }
 
 export function AccountsManagementPage() {
+  const getTypeLabel = useFacilityTypeLabel()
   const { is_superuser } = useAuth()
 
   const [users, setUsers] = useState<UserAccount[]>([])
@@ -371,43 +374,43 @@ export function AccountsManagementPage() {
 
           <label className="text-xs font-semibold text-slate-500">
             الحالة
-            <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as StatusFilter)} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal text-slate-800">
+            <ModernSelect value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as StatusFilter)} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal text-slate-800">
               <option value="all">الكل</option>
               <option value="active">نشط</option>
               <option value="inactive">غير نشط</option>
               <option value="deleted">محذوف ناعماً</option>
-            </select>
+            </ModernSelect>
           </label>
 
           <label className="text-xs font-semibold text-slate-500">
             نوع الحساب / الدور
-            <select value={roleFilter} onChange={(event) => setRoleFilter(event.target.value as RoleFilter)} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal text-slate-800">
+            <ModernSelect value={roleFilter} onChange={(event) => setRoleFilter(event.target.value as RoleFilter)} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal text-slate-800">
               <option value="all">الكل</option>
               <option value="superadmin">سوبر أدمن</option>
               <option value="ministry">وزارة</option>
               <option value="facility">عضو منشأة</option>
               <option value="none">بدون عضوية</option>
-            </select>
+            </ModernSelect>
           </label>
 
           <label className="text-xs font-semibold text-slate-500">
             المنشأة
-            <select value={orgFilter} onChange={(event) => { setOrgFilter(event.target.value); setDeptFilter('') }} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal text-slate-800">
+            <ModernSelect value={orgFilter} onChange={(event) => { setOrgFilter(event.target.value); setDeptFilter('') }} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal text-slate-800">
               <option value="">الكل</option>
               {organizations.map((org) => (
                 <option key={org.id} value={org.id}>{org.name}</option>
               ))}
-            </select>
+            </ModernSelect>
           </label>
 
           <label className="text-xs font-semibold text-slate-500">
             القسم / العيادة
-            <select value={deptFilter} onChange={(event) => setDeptFilter(event.target.value)} disabled={!orgFilter} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal text-slate-800 disabled:bg-slate-100">
+            <ModernSelect value={deptFilter} onChange={(event) => setDeptFilter(event.target.value)} disabled={!orgFilter} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal text-slate-800 disabled:bg-slate-100">
               <option value="">الكل</option>
               {departments.map((dept) => (
                 <option key={dept.id} value={dept.id}>{dept.name}</option>
               ))}
-            </select>
+            </ModernSelect>
           </label>
         </div>
         <p className="mt-3 text-xs leading-5 text-slate-400">
@@ -529,21 +532,21 @@ export function AccountsManagementPage() {
                 <input type="password" dir="ltr" value={form.password} onChange={(event) => setForm((current) => ({ ...current, password: event.target.value }))} className="input" />
               </Field>
               <Field label="المنشأة">
-                <select value={form.organization_id} onChange={(event) => setForm((current) => ({ ...current, organization_id: event.target.value, department_id: '', department_ids: [], permission_group_ids: [] }))} className="input">
+                <ModernSelect value={form.organization_id} onChange={(event) => setForm((current) => ({ ...current, organization_id: event.target.value, department_id: '', department_ids: [], permission_group_ids: [] }))} className="input">
                   <option value="">حساب وزارة بدون عضوية منشأة</option>
-                  {organizations.map((org) => <option key={org.id} value={org.id}>{org.name} — {org.org_type}</option>)}
-                </select>
+                  {organizations.map((org) => <option key={org.id} value={org.id}>{org.name} — {getTypeLabel(org.org_type)}</option>)}
+                </ModernSelect>
               </Field>
               <Field label="القسم / العيادة الفرعي">
-                <select multiple value={form.department_ids} onChange={(event) => { const values = Array.from(event.target.selectedOptions, (option) => option.value).filter(Boolean); setForm((current) => ({ ...current, department_ids: values, department_id: values[0] ?? '' })) }} className="input min-h-28">
+                <ModernSelect multiple value={form.department_ids} onChange={(event) => { const values = Array.from(event.target.selectedOptions, (option) => option.value).filter(Boolean); setForm((current) => ({ ...current, department_ids: values, department_id: values[0] ?? '' })) }} className="input min-h-28">
                   <option value="">بدون قسم محدد</option>
                   {departments.map((dept) => <option key={dept.id} value={dept.id}>{dept.name}</option>)}
-                </select>
+                </ModernSelect>
               </Field>
               <Field label="مجموعات الصلاحيات (معرّفات مفصولة بفاصلة)">
-                <select multiple value={form.permission_group_ids} onChange={(event) => setForm((current) => ({ ...current, permission_group_ids: Array.from(event.target.selectedOptions, (option) => option.value) }))} className="input min-h-28">
+                <ModernSelect multiple value={form.permission_group_ids} onChange={(event) => setForm((current) => ({ ...current, permission_group_ids: Array.from(event.target.selectedOptions, (option) => option.value) }))} className="input min-h-28">
                   {relevantGroups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
-                </select>
+                </ModernSelect>
                 {relevantGroups.length > 0 && (
                   <span className="mt-1 block text-xs text-slate-400">
                     المتاح لهذه المنشأة: {relevantGroups.map((group) => `${group.id}: ${group.name}`).join(' · ')}

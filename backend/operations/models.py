@@ -2,7 +2,7 @@ from decimal import Decimal
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.db import models, transaction
+from django.db import connection, models, transaction
 from django.db.models import Max, Q, Sum
 from django.utils import timezone
 
@@ -52,7 +52,13 @@ class Appointment(TenantModel):
         ('in_progress', 'In progress'),
         ('completed', 'Completed'),
         ('cancelled', 'Cancelled'),
+        ('no_show', 'No show'),
     ]
+    TRANSITIONS = {
+        'scheduled': ('checked_in', 'cancelled', 'no_show'),
+        'checked_in': ('in_progress', 'cancelled'),
+        'in_progress': ('completed',),
+    }
 
     department = models.ForeignKey(
         Department,
@@ -77,6 +83,12 @@ class Appointment(TenantModel):
     appointment_date = models.DateTimeField(db_column='scheduled_at')
     queue_number = models.PositiveIntegerField(default=0, editable=False)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='scheduled')
+    checked_in_at = models.DateTimeField(null=True, blank=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+    no_show_at = models.DateTimeField(null=True, blank=True)
+    status_reason = models.CharField(max_length=500, blank=True, default='')
     reason = models.TextField(blank=True, default='')
     deleted_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -102,27 +114,33 @@ class Appointment(TenantModel):
             ),
         ]
 
+    @staticmethod
+    def queue_day(value):
+        return timezone.localtime(value).date() if timezone.is_aware(value) else value.date()
+
     def _assign_queue_number(self, exclude_id=None):
         if not self.organization_id or not self.department_id or not self.appointment_date:
             raise ValidationError(
                 'Organization, department, and appointment date are required for queue assignment.'
             )
-        appointment_day = (
-            timezone.localtime(self.appointment_date).date()
-            if timezone.is_aware(self.appointment_date)
-            else self.appointment_date.date()
-        )
-        department = Department.all_objects.select_for_update().filter(
+        appointment_day = self.queue_day(self.appointment_date)
+        department = Department.all_objects.filter(
             pk=self.department_id,
             organization_id=self.organization_id,
         ).first()
         if department is None:
             raise ValidationError('The department must belong to this organization.')
+        # Serialize queue allocation without requiring permission to update the
+        # department row. PostgreSQL applies UPDATE policies to SELECT FOR UPDATE.
+        with connection.cursor() as cursor:
+            cursor.execute(
+                'SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))',
+                [f'appointment-queue:{self.organization_id}:{self.department_id}:{appointment_day}'],
+            )
         appointments = Appointment.all_objects.filter(
             organization_id=self.organization_id,
             department_id=self.department_id,
             appointment_date__date=appointment_day,
-            deleted_at__isnull=True,
         )
         if exclude_id is not None:
             appointments = appointments.exclude(pk=exclude_id)
@@ -144,7 +162,7 @@ class Appointment(TenantModel):
         ).first()
         if previous is not None and (
             previous['department_id'] != self.department_id
-            or previous['appointment_date'] != self.appointment_date
+            or self.queue_day(previous['appointment_date']) != self.queue_day(self.appointment_date)
             or previous['organization_id'] != self.organization_id
         ):
             with transaction.atomic():
@@ -289,6 +307,25 @@ class InvoiceItem(TenantModel):
             ).first()
             if invoice is None:
                 raise ValidationError('The invoice must belong to this organization.')
+            if Payment.all_objects.filter(invoice_id=invoice.pk, deleted_at__isnull=True).exists():
+                raise ValidationError('لا يمكن تغيير بنود فاتورة بعد تسجيل دفعة.')
+            if InsuranceClaim.all_objects.filter(invoice_id=invoice.pk).exclude(status='draft').exists():
+                raise ValidationError('لا يمكن تغيير بنود فاتورة بعد إرسال مطالبة التأمين.')
+            if self.reference_id is not None and self.deleted_at is None:
+                from operations.billing_services import lock_service, service_sources
+                lock_service(self.organization_id, self.item_type, self.reference_id)
+                sources = service_sources(self.organization_id, invoice.patient_id)
+                source = sources.get(self.item_type)
+                if source is None or not source[0].filter(pk=self.reference_id).exists():
+                    raise ValidationError({'reference_id': 'الخدمة غير متاحة لهذه المنشأة أو لهذا المريض.'})
+                duplicates = InvoiceItem.all_objects.filter(
+                    organization_id=self.organization_id, item_type=self.item_type,
+                    reference_id=self.reference_id, deleted_at__isnull=True,
+                )
+                if self.pk:
+                    duplicates = duplicates.exclude(pk=self.pk)
+                if duplicates.exists():
+                    raise ValidationError({'reference_id': 'تمت فوترة هذه الخدمة مسبقاً.'})
             result = super().save(*args, **kwargs)
             invoice.recalculate_totals()
             return result
@@ -302,6 +339,7 @@ class Payment(TenantModel):
         ('cash', 'Cash'),
         ('card', 'Card'),
         ('transfer', 'Transfer'),
+        ('insurance', 'Insurance'),
     ]
 
     invoice = models.ForeignKey(
@@ -366,6 +404,31 @@ class Payment(TenantModel):
         return f'{self.amount} for invoice {self.invoice_id}'
 
 
+class InsuranceClaim(TenantModel):
+    STATUS_CHOICES = [(s, s) for s in ('draft', 'submitted', 'approved', 'rejected', 'settled')]
+    invoice = models.OneToOneField(Invoice, on_delete=models.PROTECT, related_name='insurance_claim')
+    insurer_name = models.CharField(max_length=200)
+    policy_number = models.CharField(max_length=100)
+    requested_amount = models.DecimalField(max_digits=12, decimal_places=2)
+    approved_amount = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='draft')
+    payment = models.OneToOneField(Payment, null=True, blank=True, on_delete=models.PROTECT)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'insurance_claim'
+        ordering = ['-created_at']
+        constraints = [
+            models.CheckConstraint(condition=Q(requested_amount__gt=0), name='ck_claim_requested_positive'),
+            models.CheckConstraint(
+                condition=Q(approved_amount__isnull=True) | Q(approved_amount__gt=0, approved_amount__lte=models.F('requested_amount')),
+                name='ck_claim_approved_range',
+            ),
+        ]
+
+
 class Ward(TenantModel):
     department = models.ForeignKey(
         Department,
@@ -395,6 +458,8 @@ class Bed(TenantModel):
         ('available', 'Available'),
         ('occupied', 'Occupied'),
         ('maintenance', 'Maintenance'),
+        ('reserved', 'Reserved'),
+        ('cleaning', 'Cleaning'),
     ]
 
     ward = models.ForeignKey(
@@ -456,6 +521,7 @@ class BedAdmission(TenantModel):
     )
     admitted_at = models.DateTimeField(default=timezone.now)
     discharged_at = models.DateTimeField(null=True, blank=True)
+    discharge_summary = models.TextField(blank=True, default='')
     deleted_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -480,6 +546,14 @@ class BedAdmission(TenantModel):
             if self.discharged_at is not None:
                 raise ValidationError('A bed admission cannot be created already discharged.')
             with transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))',
+                                   [f'bed-admission:{self.organization_id}:{self.patient_id}'])
+                if BedAdmission.all_objects.filter(
+                    organization_id=self.organization_id, patient_id=self.patient_id,
+                    discharged_at__isnull=True, deleted_at__isnull=True,
+                ).exists():
+                    raise ValidationError({'patient': 'Patient already has an active admission.'})
                 bed = Bed.all_objects.select_for_update().filter(
                     pk=self.bed_id,
                     organization_id=self.organization_id,
@@ -519,7 +593,7 @@ class BedAdmission(TenantModel):
                     bed_id=bed.pk,
                     discharged_at__isnull=True,
                 ).exists():
-                    bed.status = 'available'
+                    bed.status = 'cleaning'
                     bed.save(update_fields=['status', 'updated_at'])
             return result
 
@@ -531,3 +605,29 @@ class BedAdmission(TenantModel):
 
     def __str__(self):
         return f'Admission {self.pk} for bed {self.bed_id}'
+
+
+class BedMovement(TenantModel):
+    admission = models.ForeignKey(BedAdmission, on_delete=models.PROTECT, related_name='movements')
+    from_bed = models.ForeignKey(Bed, on_delete=models.PROTECT, related_name='+')
+    to_bed = models.ForeignKey(Bed, on_delete=models.PROTECT, related_name='+')
+    moved_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    reason = models.CharField(max_length=500)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'bed_movement'
+        ordering = ['-created_at']
+
+
+class InpatientNote(TenantModel):
+    admission = models.ForeignKey(BedAdmission, on_delete=models.PROTECT, related_name='notes')
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    note_type = models.CharField(max_length=20, choices=[('nursing', 'Nursing'), ('physician', 'Physician')])
+    text = models.TextField()
+    measurements = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'inpatient_note'
+        ordering = ['-created_at']

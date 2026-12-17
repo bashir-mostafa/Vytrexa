@@ -1,3 +1,4 @@
+from tests.rls_fixtures import fixture_administrator, create_fixture_department
 import pytest
 from django.db import connection, transaction
 from core.models import Organization, Department
@@ -72,51 +73,21 @@ class TestRLSIsoation:
     """Test RLS isolation using Django ORM and raw SQL against the real database."""
 
     def setup_method(self):
-        """Set up test data for each test method"""
         set_current_tenant_id(None)
         set_current_user_id(None)
         set_is_ministry_staff(False)
-
-        with connection.cursor() as cursor:
-            cursor.execute("DELETE FROM department WHERE id > 0")
-            cursor.execute("DELETE FROM organization WHERE id > 0")
-    
-            cursor.execute("""
-                INSERT INTO organization (name, org_type, enabled_modules, is_active, created_at, updated_at, deleted_at)
-                VALUES (%s, %s, %s, %s, NOW(), NOW(), NULL)
-            """, ["Tenant A Hospital", "hospital", "{}", True])
-            cursor.execute("SELECT currval(pg_get_serial_sequence('organization', 'id'))")
-            self.tenant_a_id = cursor.fetchone()[0]
-
-            cursor.execute("""
-                INSERT INTO organization (name, org_type, enabled_modules, is_active, created_at, updated_at, deleted_at)
-                VALUES (%s, %s, %s, %s, NOW(), NOW(), NULL)
-            """, ["Tenant B Clinic", "clinic", "{}", True])
-            cursor.execute("SELECT currval(pg_get_serial_sequence('organization', 'id'))")
-            self.tenant_b_id = cursor.fetchone()[0]
-
-            cursor.execute("""
-                INSERT INTO department (organization_id, name, code, is_active, created_at, updated_at, deleted_at)
-                VALUES (%s, %s, %s, %s, NOW(), NOW(), NULL)
-            """, [self.tenant_a_id, "Cardiology", "CARD", True])
-            cursor.execute("SELECT currval(pg_get_serial_sequence('department', 'id'))")
-            self.dept_a_id = cursor.fetchone()[0]
-
-            cursor.execute("""
-                INSERT INTO department (organization_id, name, code, is_active, created_at, updated_at, deleted_at)
-                VALUES (%s, %s, %s, %s, NOW(), NOW(), NULL)
-            """, [self.tenant_b_id, "Neurology", "NEURO", True])
-            cursor.execute("SELECT currval(pg_get_serial_sequence('department', 'id'))")
-            self.dept_b_id = cursor.fetchone()[0]
+        with fixture_administrator():
+            a = Organization.objects.create(name="Tenant A Hospital", org_type="hospital")
+            b = Organization.objects.create(name="Tenant B Clinic", org_type="clinic")
+            da = create_fixture_department(organization=a, name="Cardiology", code="CARD")
+            db = create_fixture_department(organization=b, name="Neurology", code="NEURO")
+        self.tenant_a_id, self.tenant_b_id = a.pk, b.pk
+        self.dept_a_id, self.dept_b_id = da.pk, db.pk
 
     def teardown_method(self):
-        """Clean up test data"""
         set_current_tenant_id(None)
         set_current_user_id(None)
         set_is_ministry_staff(False)
-        with connection.cursor() as cursor:
-            cursor.execute("DELETE FROM department WHERE id > 0")
-            cursor.execute("DELETE FROM organization WHERE id > 0")
 
     def test_no_tenant_context_returns_zero_rows(self):
         """Queries without active tenant context return 0 rows (TenantManager)"""
@@ -126,12 +97,9 @@ class TestRLSIsoation:
         assert qs.count() == 0
 
         with connection.cursor() as cursor:
-            cursor.execute("BEGIN")
-            cursor.execute("SET LOCAL app.current_tenant_id = -1")
             cursor.execute("SELECT id, name, code FROM department")
             rows = cursor.fetchall()
             assert len(rows) == 0
-            cursor.execute("ROLLBACK")
 
     def test_tenant_a_cannot_read_tenant_b_via_orm(self):
         """Tenant A cannot read Tenant B records via Django ORM"""

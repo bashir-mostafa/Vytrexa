@@ -78,16 +78,13 @@ WSGI_APPLICATION = 'config.wsgi.application'
 
 # Database
 # Configure PostgreSQL 'vytrexa' using non-superuser role 'vytrexa_app'
-# Note: We use the same 'vytrexa' database for testing since the migration
-# was faked to apply to the default DB. The test database will use the same
-# 'vytrexa' database which already has the schema and RLS policies.
-# TEST['NAME'] = 'vytrexa' prevents pytest-django from creating a test_vytrexa database.
+# Tests use a separate database because fixtures can delete records.
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.postgresql',
         'NAME': 'vytrexa',
         'TEST': {
-            'NAME': 'vytrexa',
+            'NAME': 'test_vytrexa',
         },
         'USER': 'vytrexa_app',
         'PASSWORD': 'vytrexa_app_password',
@@ -117,7 +114,7 @@ AUTH_PASSWORD_VALIDATORS = [
 # Internationalization
 LANGUAGE_CODE = 'en-us'
 
-TIME_ZONE = 'UTC'
+TIME_ZONE = environ.Env().str('TIME_ZONE', default='UTC')
 
 USE_I18N = True
 

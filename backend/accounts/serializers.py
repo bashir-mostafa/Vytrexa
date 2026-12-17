@@ -139,7 +139,7 @@ def get_active_membership(user, organization_id=None):
     )
     if organization_id is not None:
         return memberships.filter(organization_id=organization_id).first()
-    return memberships.first()
+    return memberships.filter(is_primary=True).first() or memberships.first()
 
 
 def add_auth_context_claims(token, user, membership=None, organization_id=None):
@@ -188,6 +188,24 @@ class MeSerializer(serializers.Serializer):
     membership_id = serializers.SerializerMethodField()
     roles = serializers.SerializerMethodField()
     permissions = serializers.SerializerMethodField()
+    governorate_permissions = serializers.SerializerMethodField()
+    is_patient_portal = serializers.SerializerMethodField()
+
+    def get_is_patient_portal(self, obj):
+        from patients.models import MasterPatient
+        return MasterPatient.objects.filter(
+            portal_user=obj, is_active=True, deleted_at__isnull=True, merged_into__isnull=True,
+        ).exists()
+
+    def get_governorate_permissions(self, obj):
+        if not obj.is_ministry_staff or obj.is_superuser:
+            return {}
+        from accounts.models import MinistryGovernorateScope
+        return {
+            name: permissions for name, permissions in MinistryGovernorateScope.objects.filter(
+                user=obj, is_active=True, governorate__is_active=True,
+            ).values_list('governorate__name', 'permissions')
+        }
 
     def get_user(self, obj):
         return UserSerializer(obj, context=self.context).data
@@ -234,6 +252,23 @@ class MeSerializer(serializers.Serializer):
             from accounts.permission_presets import SYSTEM_PERMISSION_CODES
 
             return {code: True for code in SYSTEM_PERMISSION_CODES}
+        if obj.is_ministry_staff:
+            from accounts.models import MinistryGovernorateScope
+            scopes = MinistryGovernorateScope.objects.filter(user=obj, is_active=True, governorate__is_active=True)
+            permissions = {'ministry.view': True} if scopes.exists() else {}
+            for values in scopes.values_list('permissions', flat=True):
+                for code, enabled in values.items():
+                    if enabled is True:
+                        permissions[code] = True
+            return permissions
+        if self.get_is_ministry_staff(obj):
+            membership = obj.memberships.filter(
+                is_active=True,
+                deleted_at__isnull=True,
+                membership_groups__permission_group__organization__isnull=True,
+                membership_groups__permission_group__deleted_at__isnull=True,
+            ).distinct().first()
+            return membership.get_effective_permissions() if membership else {}
         membership = self._active_membership(obj)
         return membership.get_effective_permissions() if membership else {}
 

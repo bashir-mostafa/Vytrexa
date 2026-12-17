@@ -1,7 +1,7 @@
 from django.db import models
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager
 from django.utils import timezone
-from core.models import Organization, Department
+from core.models import Organization, Department, Governorate
 from core.context import get_current_tenant_id
 
 
@@ -229,6 +229,19 @@ class PermissionGroup(models.Model):
     def __str__(self):
         org = self.organization.name if self.organization else "Global"
         return f"{self.name} ({org})"
+
+
+class MinistryGovernorateScope(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='governorate_scopes')
+    governorate = models.ForeignKey(Governorate, on_delete=models.PROTECT)
+    permissions = models.JSONField(default=dict)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        db_table = 'ministry_governorate_scope'
+        constraints = [
+            models.UniqueConstraint(fields=['user', 'governorate'], name='unique_ministry_governorate_scope'),
+        ]
 
 
 class Membership(models.Model):

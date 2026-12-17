@@ -2,14 +2,29 @@ from django.db import transaction
 from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from django.db.models import Count, Sum
+from django.utils import timezone
+
+from operations.models import Appointment, Bed, BedAdmission, Invoice, MedicationStock
+from patients.models import MasterPatient
+from clinical.models import Encounter
+from diagnostics.models import LabResult
 from rest_framework.views import APIView
 from rest_framework.pagination import PageNumberPagination
 
 from accounts.models import AuditLog, Membership
 from accounts.permissions import HasOrgPermission
 from core.context import get_current_tenant_id, get_is_ministry_staff
-from core.models import Department, Organization
-from core.serializers import DepartmentWriteSerializer, OrganizationWriteSerializer
+from core.models import Department, Organization, FacilityType
+from core.serializers import DepartmentWriteSerializer, OrganizationWriteSerializer, FacilityTypeSerializer
+
+
+class FacilityTypeCatalogView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        types = FacilityType.objects.filter(is_active=True)
+        return Response(FacilityTypeSerializer(types, many=True).data)
 
 
 class CorePagination(PageNumberPagination):
@@ -36,6 +51,54 @@ def _audit(request, action, resource, instance, organization_id):
         resource_id=str(instance.pk),
         metadata={'name': instance.name},
     )
+
+
+class FacilityDashboardView(APIView):
+    permission_classes = [IsAuthenticated, HasOrgPermission]
+
+    def get(self, request):
+        organization_id = get_current_tenant_id()
+        if organization_id is None:
+            return Response({'detail': 'Select an active facility first.'}, status=400)
+        today = timezone.localdate()
+        appointments = Appointment.all_objects.filter(organization_id=organization_id, deleted_at__isnull=True)
+        invoices = Invoice.all_objects.filter(organization_id=organization_id, deleted_at__isnull=True)
+        beds = Bed.all_objects.filter(organization_id=organization_id, deleted_at__isnull=True)
+        return Response({
+            'date': today,
+            'patients': MasterPatient.objects.count(),
+            'appointments_today': appointments.filter(appointment_date__date=today).count(),
+            'appointments_pending': appointments.filter(status__in=['scheduled', 'checked_in', 'in_progress']).count(),
+            'encounters_active': Encounter.all_objects.filter(organization_id=organization_id, status='in_progress', deleted_at__isnull=True).count(),
+            'lab_pending': LabResult.all_objects.filter(organization_id=organization_id, status='preliminary', deleted_at__isnull=True).count(),
+            'beds_available': beds.filter(status='available').count(),
+            'beds_occupied': beds.filter(status='occupied').count(),
+            'inventory_low': MedicationStock.all_objects.filter(organization_id=organization_id, deleted_at__isnull=True, quantity_available__lte=10).count(),
+            'unpaid_total': invoices.filter(status__in=['unpaid', 'partial']).aggregate(total=Sum('total_amount'))['total'] or 0,
+        })
+
+
+class FacilityReportView(APIView):
+    permission_classes = [IsAuthenticated, HasOrgPermission]
+
+    def get(self, request):
+        organization_id = get_current_tenant_id()
+        if organization_id is None:
+            return Response({'detail': 'Select an active facility first.'}, status=400)
+        start = request.query_params.get('start')
+        end = request.query_params.get('end')
+        appointments = Appointment.all_objects.filter(organization_id=organization_id, deleted_at__isnull=True)
+        if start:
+            appointments = appointments.filter(appointment_date__date__gte=start)
+        if end:
+            appointments = appointments.filter(appointment_date__date__lte=end)
+        return Response({
+            'period': {'start': start, 'end': end},
+            'appointments_by_status': list(appointments.values('status').annotate(count=Count('id')).order_by('status')),
+            'appointments_by_department': list(appointments.values('department__name').annotate(count=Count('id')).order_by('-count')),
+            'billing': list(Invoice.all_objects.filter(organization_id=organization_id, deleted_at__isnull=True).values('status').annotate(total=Sum('total_amount'), count=Count('id')).order_by('status')),
+            'beds': list(Bed.all_objects.filter(organization_id=organization_id, deleted_at__isnull=True).values('status').annotate(count=Count('id')).order_by('status')),
+        })
 
 
 class WritePermissionMixin:
@@ -67,6 +130,8 @@ class OrganizationListView(WritePermissionMixin, APIView):
         return Response(OrganizationWriteSerializer(instance).data, status=201)
 
     def get(self, request):
+        if request.user.is_ministry_staff and not request.user.is_superuser:
+            return Response([])
         if self._is_ministry_user(request):
             organizations = Organization.objects.filter(
                 is_active=True,

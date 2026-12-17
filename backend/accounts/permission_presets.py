@@ -33,11 +33,16 @@ SYSTEM_PERMISSION_CODES = (
     'memberships.manage',
     'permissions.manage',
     'organizations.manage',
+    'facility_types.view',
+    'facility_types.create',
+    'facility_types.update',
+    'facility_types.delete',
     'departments.manage',
     'licenses.manage',
     'sessions.view',
     'audit.view',
     'ai_assistant.summarize',
+    'ministry.view',
 )
 
 _FACILITY_ADMIN = frozenset(SYSTEM_PERMISSION_CODES)
@@ -113,6 +118,22 @@ PERMISSION_GROUP_PRESETS = {
         frozenset({
             'audit.view',
         }),
+    ),
+    'ministry_admin': (
+        'مدير بوابة الوزارة',
+        frozenset({'ministry.view', 'patients.view', 'patients.create', 'patients.manage', 'organizations.manage', 'facility_types.view', 'facility_types.create', 'facility_types.update', 'facility_types.delete', 'departments.manage', 'memberships.manage', 'permissions.manage', 'licenses.manage', 'audit.view'}),
+    ),
+    'ministry_registry_clerk': (
+        'موظف الهوية الوطنية',
+        frozenset({'ministry.view', 'patients.view', 'patients.create', 'patients.manage'}),
+    ),
+    'ministry_professional_licensing': (
+        'موظف الكوادر والتراخيص',
+        frozenset({'ministry.view', 'users.view', 'licenses.manage', 'memberships.manage'}),
+    ),
+    'ministry_analytics': (
+        'محلل إحصائيات الوزارة',
+        frozenset({'ministry.view', 'audit.view'}),
     ),
 }
 

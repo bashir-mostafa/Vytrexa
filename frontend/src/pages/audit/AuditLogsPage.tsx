@@ -1,3 +1,4 @@
+import { ModernSelect } from '../../components/ModernSelect'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Search, ShieldCheck } from 'lucide-react'
 import { apiClient, getApiErrorMessage } from '../../api/client'
@@ -83,10 +84,10 @@ export function AuditLogsPage() {
             <Search size={16} className="pointer-events-none absolute start-3 top-3 text-slate-400" aria-hidden="true" />
             <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="ابحث عن مستخدم أو مورد أو معرّف أو بيانات وصفية" className="h-10 w-full rounded-xl border border-slate-200 ps-9 pe-3 text-sm" />
           </label>
-          <select value={actionFilter} onChange={(event) => setActionFilter(event.target.value)} className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm">
+          <ModernSelect value={actionFilter} onChange={(event) => setActionFilter(event.target.value)} className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm">
             <option value="">كل الإجراءات</option>
             {actions.map((action) => <option key={action} value={action}>{getStatusLabel(action)}</option>)}
-          </select>
+          </ModernSelect>
         </div>
         {loading ? (
           <p className="py-8 text-center text-sm text-slate-500">جارٍ تحميل أحداث التدقيق…</p>
