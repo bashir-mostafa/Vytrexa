@@ -6,6 +6,7 @@ from rest_framework.pagination import PageNumberPagination
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 from django.db import transaction
+from django.shortcuts import get_object_or_404
 from django.db.models import Prefetch, Q
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
@@ -261,7 +262,7 @@ class UserViewSet(viewsets.ReadOnlyModelViewSet):
         if department_id:
             queryset = queryset.filter(Q(memberships__department_id=department_id) | Q(memberships__departments__id=department_id))
         ordering = self.request.query_params.get('ordering', 'full_name')
-        allowed_ordering = {'full_name', 'email', 'username', 'created_at', 'is_active'}
+        allowed_ordering = {'full_name', 'email', 'username', 'national_id', 'created_at', 'is_active'}
         ordering_field = ordering.lstrip('-')
         if ordering_field not in allowed_ordering:
             ordering = 'full_name'
@@ -318,6 +319,14 @@ class PermissionGroupViewSet(viewsets.ModelViewSet):
     serializer_class = PermissionGroupSerializer
     permission_classes = [IsAuthenticated, HasOrgPermission]
     required_permission = 'permissions.manage'
+
+    def get_object(self):
+        if self.action in {'update', 'partial_update', 'destroy'}:
+            queryset = self.filter_queryset(self.get_queryset()).select_for_update(of=('self',))
+            obj = get_object_or_404(queryset, pk=self.kwargs['pk'])
+            self.check_object_permissions(self.request, obj)
+            return obj
+        return super().get_object()
     
     def get_queryset(self):
         tenant_id = get_current_tenant_id()
@@ -327,11 +336,22 @@ class PermissionGroupViewSet(viewsets.ModelViewSet):
             ).select_related('organization')
         
         if tenant_id:
-            return PermissionGroup.all_objects.filter(
+            groups = PermissionGroup.all_objects.filter(
                 Q(organization_id=tenant_id) | Q(organization__isnull=True),
                 deleted_at__isnull=True,
-            ).select_related('organization')
+            )
+            if self.action in {'update', 'partial_update', 'destroy'}:
+                groups = groups.filter(organization_id=tenant_id)
+            return groups.select_related('organization')
         return PermissionGroup.objects.none()
+
+    @transaction.atomic
+    def update(self, request, *args, **kwargs):
+        return super().update(request, *args, **kwargs)
+
+    @transaction.atomic
+    def destroy(self, request, *args, **kwargs):
+        return super().destroy(request, *args, **kwargs)
 
     def audit_group(self, action, group):
         AuditLog.objects.create(
@@ -347,19 +367,30 @@ class PermissionGroupViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         # Allow ministry/superusers to specify organization (or None for global)
         if get_is_ministry_staff() or self.request.user.is_superuser:
-            group = serializer.save(is_system=False)
+            group = serializer.save(is_system=False, is_active=True)
         else:
             tenant_id = get_current_tenant_id()
             if tenant_id is None:
                 raise PermissionDenied('An active organization is required.')
-            group = serializer.save(organization_id=tenant_id, is_system=False)
+            group = serializer.save(organization_id=tenant_id, is_system=False, is_active=True)
         self.audit_group('CREATE', group)
 
     @transaction.atomic
     def perform_update(self, serializer):
         if serializer.instance.is_system:
             raise PermissionDenied('System permission presets cannot be modified.')
-        group = serializer.save()
+        instance = serializer.instance
+        active = serializer.validated_data.get('is_active', instance.is_active)
+        if not active:
+            permissions = serializer.validated_data.get(
+                'permissions', instance.permissions if instance.is_active else instance.disabled_permissions,
+            )
+            group = serializer.save(is_active=False, permissions={}, disabled_permissions=permissions)
+        elif not instance.is_active:
+            permissions = serializer.validated_data.get('permissions', instance.disabled_permissions)
+            group = serializer.save(is_active=True, permissions=permissions, disabled_permissions={})
+        else:
+            group = serializer.save()
         self.audit_group('UPDATE', group)
 
     @transaction.atomic
@@ -513,6 +544,13 @@ class AuditLogViewSet(viewsets.ReadOnlyModelViewSet):
     
     def get_queryset(self):
         tenant_id = get_current_tenant_id()
+        if self.request.user.is_ministry_staff and not self.request.user.is_superuser:
+            from accounts.governorate_access import allowed_governorates
+            from rest_framework.exceptions import PermissionDenied
+            names = allowed_governorates(self.request.user, 'audit.view')
+            if not names:
+                raise PermissionDenied('لا تملك صلاحية عرض سجل التدقيق.')
+            return AuditLog.objects.filter(organization__governorate__in=names)
         if get_is_ministry_staff() or self.request.user.is_ministry_staff or self.request.user.is_superuser:
             return AuditLog.objects.all()
         

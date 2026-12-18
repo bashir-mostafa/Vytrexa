@@ -12,6 +12,7 @@ from rest_framework.test import APIClient
 
 from accounts.models import AuditLog, Membership, MinistryGovernorateScope, ProfessionalLicense, User
 from accounts.governorate_access import SCOPE_PERMISSIONS
+from ai_assistant.models import AIModelConfiguration
 from clinical.models import ClinicalOrder, Diagnosis, Encounter
 from core.context import set_current_tenant_id
 from core.models import Governorate, Organization
@@ -91,6 +92,54 @@ def api_for(user):
 
 def tenant_headers(organization):
     return {'HTTP_X_TENANT_ID': str(organization.pk)}
+
+
+def test_ministry_aggregate_export_and_ai_summary(ministry_world):
+    _, _, ministry_user, local_user, _ = ministry_world
+    client = api_for(ministry_user)
+    export = client.get('/api/ministry/statistics/export/')
+    assert export.status_code == 200 and export['Content-Type'].startswith('text/csv')
+    AIModelConfiguration.objects.create(pk=1, active_model='selected-test-model')
+    with patch('urllib.request.urlopen', return_value=BytesIO(b'{"response":"Aggregate summary"}')) as ollama:
+        summary = client.post('/api/ministry/statistics/ai-summary/', {}, format='json')
+    assert summary.status_code == 200 and summary.data['summary'] == 'Aggregate summary'
+    assert json.loads(ollama.call_args.args[0].data)['model'] == 'selected-test-model'
+    assert api_for(local_user).post('/api/ministry/statistics/ai-summary/', {}, format='json').status_code == 403
+
+
+def test_ai_status_reports_model_and_service_state(ministry_world, settings):
+    settings.OLLAMA_MODEL = 'llama3.2'
+    organization, _, ministry_user, local_user, _ = ministry_world
+    with patch('ai_assistant.views.urlopen', return_value=BytesIO(b'{"models":[{"name":"llama3.2:latest"}]}')):
+        ready = api_for(ministry_user).get('/api/ai/status/')
+    assert ready.status_code == 200 and ready.data['status'] == 'ready'
+
+    with patch('ai_assistant.views.urlopen', return_value=BytesIO(b'{"models":[]}')):
+        missing = api_for(local_user).get('/api/ai/status/', **tenant_headers(organization))
+    assert missing.status_code == 200 and missing.data['status'] == 'model_missing'
+
+    with patch('ai_assistant.views.urlopen', side_effect=URLError('offline')):
+        offline = api_for(ministry_user).get('/api/ai/status/')
+    assert offline.status_code == 200 and offline.data['status'] == 'unavailable'
+
+    MinistryGovernorateScope.objects.filter(user=ministry_user).update(permissions={})
+    assert api_for(ministry_user).get('/api/ai/status/').status_code == 403
+
+
+def test_ministry_audit_requires_scoped_permission(ministry_world):
+    organization, _, ministry_user, _, _ = ministry_world
+    client = APIClient()
+    client.credentials(HTTP_AUTHORIZATION=f'Bearer {AccessToken.for_user(ministry_user)}')
+    MinistryGovernorateScope.objects.filter(user=ministry_user).update(permissions={'statistics.view': True})
+    assert client.get('/api/auth/audit-logs/').status_code == 403
+    MinistryGovernorateScope.objects.filter(user=ministry_user).update(permissions={'audit.view': True})
+    AuditLog.objects.create(user=ministry_user, organization=organization, action='READ', resource='demo-test')
+    response = client.get('/api/auth/audit-logs/')
+    assert response.status_code == 200
+    records = response.data if isinstance(response.data, list) else response.data['results']
+    assert any(record['resource'] == 'demo-test' for record in records)
+    allowed_ids = set(Organization.all_objects.filter(governorate='دمشق').values_list('pk', flat=True))
+    assert all(record['organization'] in allowed_ids for record in records)
 
 
 def test_ministry_facility_tree_and_non_ministry_restriction(ministry_world):
@@ -234,6 +283,8 @@ def test_ministry_statistics_suppress_small_cells_and_show_counts(ministry_world
     response = api_for(ministry_user).get('/api/ministry/statistics/')
     assert response.status_code == 200, response.data
     data = response.data
+    assert data['facilities_by_type'][parent.org_type]['suppressed'] is False
+    assert data['facilities_by_type'][parent.org_type]['value'] >= 1
     assert data['diagnoses_by_icd10_category'][shown_prefix] == {
         'value': 5,
         'suppressed': False,
@@ -257,6 +308,7 @@ def test_ministry_statistics_suppress_small_cells_and_show_counts(ministry_world
 
 
 def test_ai_encounter_summary_audits_and_disclaims(ministry_world):
+    AIModelConfiguration.objects.create(pk=1, active_model='selected-test-model')
     organization, _, _, user, suffix = ministry_world
     patient = MasterPatient.objects.create(
         full_name=f'AI patient {suffix}',
@@ -300,6 +352,9 @@ def test_ai_encounter_summary_audits_and_disclaims(ministry_world):
     assert response.data['summary'] == 'A brief clinical summary.'
     assert 'advisory only' in response.data['disclaimer'].lower()
     assert ollama.called
+    assert json.loads(ollama.call_args.args[0].data)['model'] == 'selected-test-model'
+    from django.conf import settings
+    assert ollama.call_args.kwargs['timeout'] == settings.OLLAMA_TIMEOUT_SECONDS
     audit = AuditLog.objects.get(
         action='AI_SUMMARY',
         resource='encounter',
@@ -386,6 +441,16 @@ def test_ai_summary_returns_advisory_error_when_ollama_is_offline(ministry_world
         action='AI_SUMMARY',
         resource_id=str(encounter.pk),
     ).exists()
+
+    with patch('ai_assistant.views.urlopen', return_value=BytesIO(b'[]')):
+        invalid = api_for(user).post(
+            f'/api/ai/summarize-encounter/{encounter.pk}/',
+            {},
+            format='json',
+            **tenant_headers(organization),
+        )
+    assert invalid.status_code == 502
+    assert invalid.data['summary'] is None
 
 
 def test_disabled_domain_module_rejects_requests(ministry_world):

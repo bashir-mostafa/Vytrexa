@@ -1,3 +1,4 @@
+import { AIServiceStatus } from '../../components/AIServiceStatus'
 import { ModernSelect } from '../../components/ModernSelect'
 import { Activity, Ban, BrainCircuit, ClipboardList, FilePlus2, FlaskConical, Pencil, Pill, Save, Trash2 } from 'lucide-react'
 import axios from 'axios'
@@ -739,6 +740,7 @@ export function EncounterDetailPage() {
 
       {tab === 'ai' && canSummarize && (
         <Panel title="ملخص الزيارة بالذكاء الاصطناعي" description="ينشئ نموذج Ollama محلي ملخصًا للملف السريري المصرح به. راجع جميع السجلات المصدر بصورة مستقلة.">
+          <AIServiceStatus />
           <div className="space-y-4">
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">
               <p className="font-semibold">للاسترشاد فقط</p>

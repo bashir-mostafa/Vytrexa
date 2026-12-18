@@ -94,11 +94,27 @@ class TenantModel(models.Model):
         abstract = True
 
 
+class DepartmentTemplate(models.Model):
+    """A shared department name that can be assigned to multiple organizations."""
+    name = models.CharField(max_length=255)
+    normalized_name = models.CharField(max_length=255, unique=True, editable=False)
+    is_active = models.BooleanField(default=True)
+    deleted_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = 'department_template'
+        ordering = ['name', 'id']
+
+
 class Department(TenantModel):
     """
     Department within an organization. Inherits TenantModel for tenant isolation.
     """
     name = models.CharField(max_length=255)
+    template = models.ForeignKey(
+        DepartmentTemplate, null=True, blank=True, on_delete=models.PROTECT,
+        related_name='assignments',
+    )
     code = models.CharField(max_length=50)
     is_active = models.BooleanField(default=True)
     deleted_at = models.DateTimeField(null=True, blank=True)
@@ -107,6 +123,10 @@ class Department(TenantModel):
 
     class Meta:
         db_table = 'department'
+        constraints = [
+            models.UniqueConstraint(fields=['organization', 'template'], condition=models.Q(deleted_at__isnull=True),
+                                    name='unique_department_template_per_org'),
+        ]
 
     def __str__(self):
         return f"{self.name} - {self.code}"

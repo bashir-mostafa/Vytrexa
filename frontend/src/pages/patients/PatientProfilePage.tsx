@@ -56,6 +56,7 @@ export function PatientProfilePage() {
   const patientId = Number(id)
   const { activeOrganization, organizations, hasPermission } = useAuth()
   const [patient, setPatient] = useState<MasterPatient | null>(null)
+  const [identityPhoto, setIdentityPhoto] = useState('')
   const [links, setLinks] = useState<PatientLink[]>([])
   const [requests, setRequests] = useState<AccessRequest[]>([])
   const [consents, setConsents] = useState<Consent[]>([])
@@ -139,6 +140,19 @@ export function PatientProfilePage() {
   useEffect(() => {
     void loadProfile()
   }, [loadProfile])
+
+  useEffect(() => {
+    let active = true
+    let url = ''
+    setIdentityPhoto('')
+    if (patient?.has_photo && hasLocalLink) {
+      apiClient.get<Blob>(`/api/patients/master-patients/${patient.id}/identity-photo/`, { responseType: 'blob' })
+        .then(({ data }) => {
+          if (active) { url = URL.createObjectURL(data); setIdentityPhoto(url) }
+        }).catch(() => { /* The photo is optional. */ })
+    }
+    return () => { active = false; if (url) URL.revokeObjectURL(url) }
+  }, [patient?.id, patient?.has_photo, hasLocalLink])
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
@@ -371,6 +385,10 @@ export function PatientProfilePage() {
         }
       />
 
+      {identityPhoto && <div className="flex items-center gap-3 rounded-xl border border-teal-100 bg-white p-3">
+        <img src={identityPhoto} alt="صورة المريض" className="h-20 w-16 rounded-lg object-cover" />
+        <div><p className="text-sm font-semibold">صورة المريض</p><p className="text-xs text-slate-500">الهوية الصحية</p></div>
+      </div>}
       {actionError && <ErrorAlert>{actionError}</ErrorAlert>}
       {success && <SuccessAlert>{success}</SuccessAlert>}
       {activeEmergencyAccesses.length > 0 && (

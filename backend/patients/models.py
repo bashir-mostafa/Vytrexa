@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.db import models
 from django.utils import timezone
+import uuid
 
 from core.context import get_current_tenant_id
 from core.models import Organization, TenantManager
@@ -34,11 +35,19 @@ class MasterPatient(models.Model):
         db_column='national_id',
     )
     full_name = models.CharField(max_length=255)
+    first_name = models.CharField(max_length=80, blank=True, default='')
+    father_name = models.CharField(max_length=80, blank=True, default='')
+    family_name = models.CharField(max_length=80, blank=True, default='')
+    mother_name = models.CharField(max_length=150, blank=True, default='')
+    emergency_card_token = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
     normalized_name = models.CharField(max_length=255, blank=True, default='')
     date_of_birth = models.DateField(db_column='birth_date')
     birth_place = models.CharField(max_length=150, blank=True, default='')
     gender = models.CharField(max_length=10, blank=True, default='')
     phone = models.CharField(max_length=50, blank=True, default='')
+    registration_governorate = models.ForeignKey(
+        'core.Governorate', on_delete=models.PROTECT, null=True, blank=True, related_name='+',
+    )
     portal_user = models.OneToOneField(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
         related_name='national_patient_identity', db_column='portal_user_id',
@@ -75,6 +84,12 @@ class MasterPatient(models.Model):
     def save(self, *args, **kwargs):
         self.normalized_name = ' '.join(self.full_name.casefold().split())
         super().save(*args, **kwargs)
+
+
+class PatientIdentityPhoto(models.Model):
+    patient = models.OneToOneField(MasterPatient, on_delete=models.CASCADE, related_name='identity_photo')
+    image = models.BinaryField(editable=False)
+    updated_at = models.DateTimeField(auto_now=True)
 
 
 class PatientLink(models.Model):
@@ -125,6 +140,20 @@ class PatientLink(models.Model):
 
     def __str__(self):
         return f'{self.local_mrn} @ {self.organization_id}'
+
+
+class FacilityIdentityRequest(models.Model):
+    patient = models.ForeignKey(MasterPatient, on_delete=models.PROTECT, related_name='facility_identity_requests')
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT, related_name='identity_requests')
+    requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
+    resolved_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name='+')
+    status = models.CharField(max_length=16, default='pending', choices=[('pending', 'Pending'), ('linked', 'Linked')])
+    created_at = models.DateTimeField(auto_now_add=True)
+    resolved_at = models.DateTimeField(null=True)
+
+    class Meta:
+        db_table = 'facility_identity_request'
+        constraints = [models.UniqueConstraint(fields=['patient', 'organization'], name='uq_facility_identity_request')]
 
 
 class MatchCandidate(models.Model):

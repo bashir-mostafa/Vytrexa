@@ -82,6 +82,14 @@ class TenantContextMiddleware(MiddlewareMixin):
                     is_ministry_staff=True,
                 ).exists()
             set_is_ministry_staff(is_ministry_staff)
+            if user_id and tenant_id and not is_ministry_staff and request.path_info.startswith('/api/'):
+                from core.models import Organization
+                is_superuser = User.objects.filter(pk=user_id, is_superuser=True).exists()
+                if not is_superuser and not request.path_info.startswith(('/api/auth/', '/api/patients/portal/')):
+                    if not Organization.objects.filter(pk=tenant_id, is_active=True, deleted_at__isnull=True).exists():
+                        response = JsonResponse({'detail': 'المنشأة الحالية معطّلة أو محذوفة.'}, status=403)
+                        self._finish_request_context(request, (None, None, None))
+                        return response
             if is_ministry_staff and not User.objects.filter(pk=user_id, is_superuser=True).exists():
                 path = request.path_info
                 allowed = (
@@ -97,7 +105,26 @@ class TenantContextMiddleware(MiddlewareMixin):
                     re.fullmatch(r'/api/ministry/facilities/(?:\d+/(?:managers/)?)?', path)
                     and request.method in {'GET', 'POST', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'}
                 ) or (
-                    path in {'/api/ministry/governorates/', '/api/ministry/statistics/', '/api/ministry/statistics/districts/'}
+                    re.fullmatch(r'/api/ministry/(?:departments/(?:\d+/)?|department-templates/(?:\d+/(?:assign/)?)?)', path)
+                    and request.method in {'GET', 'POST', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'}
+                ) or (
+                    re.fullmatch(r'/api/ministry/governorates/\d+/', path)
+                    and request.method in {'GET', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'}
+                ) or (
+                    re.fullmatch(r'/api/ministry/facility-types/(?:\d+/)?', path)
+                    and request.method in {'GET', 'POST', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'}
+                ) or (
+                    path in {'/api/ministry/governorates/', '/api/ministry/statistics/', '/api/ministry/statistics/districts/', '/api/ministry/statistics/insights/', '/api/ministry/statistics/report/'}
+                    and request.method in {'GET', 'HEAD', 'OPTIONS'}
+                ) or (
+                    path == '/api/ministry/statistics/ai-summary/' and request.method == 'POST'
+                ) or (
+                    path == '/api/ai/status/' and request.method in {'GET', 'HEAD', 'OPTIONS'}
+                ) or (
+                    re.fullmatch(r'/api/ai/models/(?:(?:select|delete|pull|access)/)?', path)
+                    and request.method in {'GET', 'POST', 'PATCH', 'HEAD', 'OPTIONS'}
+                ) or (
+                    re.fullmatch(r'/api/auth/audit-logs/(?:\d+/)?', path)
                     and request.method in {'GET', 'HEAD', 'OPTIONS'}
                 ) or (
                     re.fullmatch(r'/api/ministry/licenses/(?:(?:\d+/(?:verify/|suspend/|revoke/)?)|options/)?', path)
@@ -106,8 +133,11 @@ class TenantContextMiddleware(MiddlewareMixin):
                     re.fullmatch(r'/api/ministry/professionals/(?:\d+/)?', path)
                     and request.method in {'GET', 'HEAD', 'OPTIONS'}
                 ) or (
-                    re.fullmatch(r'/api/patients/national-registry/(?:(?:\d+/(?:link/)?)|organizations/)?', path)
+                    re.fullmatch(r'/api/patients/national-registry/(?:(?:\d+/(?:link/)?)|organizations/|governorates/|print/)?', path)
                     and request.method in {'GET', 'POST', 'PATCH', 'HEAD', 'OPTIONS'}
+                ) or (
+                    re.fullmatch(r'/api/patients/national-registry/\d+/photo/', path)
+                    and request.method in {'GET', 'HEAD', 'OPTIONS'}
                 )
                 if path.startswith(('/api/', '/admin/')) and not allowed:
                     response = JsonResponse({'detail': 'هذه العملية تحتاج صلاحية وطنية.'}, status=403)

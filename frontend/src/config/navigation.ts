@@ -1,9 +1,15 @@
 import {
   Activity,
+  BarChart3,
+  Building2,
+  BrainCircuit,
   CalendarDays,
   FileBarChart,
   FlaskConical,
   Landmark,
+  Layers3,
+  Map,
+  Network,
   Pill,
   ShieldCheck,
   UsersRound,
@@ -31,13 +37,16 @@ export interface NavigationGroup {
 
 const groupDefinitions = [
   { id: 'ministry-overview', title: 'المتابعة الوطنية', ids: ['ministry-dashboard', 'ministry-registry'] },
-  { id: 'ministry-geography', title: 'الهيكل الإداري', ids: ['ministry-governorates', 'ministry-administrative-units', 'ministry-facility-types'] },
+  { id: 'ministry-geography', title: 'الهيكل الإداري', ids: ['ministry-governorates', 'ministry-administrative-units'] },
+  { id: 'ministry-facility-management', title: 'إدارة المنشآت', ids: ['ministry-facilities', 'ministry-facility-types', 'ministry-departments'] },
   { id: 'ministry-workforce', title: 'الكوادر والتراخيص', ids: ['ministry-professionals', 'ministry-licenses'] },
   { id: 'ministry-access', title: 'الحسابات والصلاحيات', ids: ['ministry-accounts', 'ministry-permission-groups', 'ministry-scopes'] },
   { id: 'ministry-compliance', title: 'الرقابة والتدقيق', ids: ['ministry-audit'] },
-  { id: 'care', title: 'الرعاية الصحية', ids: ['patients', 'facility-privacy', 'clinical', 'diagnostics', 'pharmacy'] },
-  { id: 'operations', title: 'التشغيل والتقارير', ids: ['reception', 'inpatient', 'operations', 'billing', 'reports'] },
-  { id: 'administration', title: 'إدارة المنشأة', ids: ['staff', 'audit'] },
+  { id: 'ministry-ai', title: 'الذكاء الاصطناعي', ids: ['ministry-ai-models'] },
+  { id: 'care', title: 'المرضى والرعاية', ids: ['patients', 'reception', 'clinical', 'inpatient', 'care-services'] },
+  { id: 'diagnosis', title: 'التشخيص والعلاج', ids: ['diagnostics', 'pharmacy'] },
+  { id: 'operations', title: 'التشغيل والمالية', ids: ['operations', 'supply', 'billing', 'reports'] },
+  { id: 'administration', title: 'إدارة المنشأة', ids: ['staff', 'workforce', 'facility-privacy', 'audit'] },
 ]
 
 export function groupNavigationItems(items: NavigationItem[]): NavigationGroup[] {
@@ -53,13 +62,22 @@ export function groupNavigationItems(items: NavigationItem[]): NavigationGroup[]
 }
 
 export const navigationItems: NavigationItem[] = [
+  { id: 'ministry-departments', title: 'الأقسام الرئيسية', path: '/ministry-departments',
+    description: 'إدارة الأقسام الداخلية للمنشآت الصحية.', icon: Layers3,
+    requiredPermissions: ['facilities.view'], ministryOnly: true },
+  { id: 'ministry-ai-models', title: 'إدارة النماذج', path: '/ministry-ai-models',
+    description: 'عرض نماذج Ollama وتفعيلها وإدارة صلاحياتها.', icon: BrainCircuit,
+    requiredPermissions: ['ai_models.view'], ministryOnly: true },
+  { id: 'care-services', title: 'خدمات الرعاية المتخصصة', path: '/care-services', description: 'الطوارئ والجراحة والأشعة والإحالات.', icon: Activity, requiredPermissions: ['clinical.view'], moduleKeys: ['clinical'] },
+  { id: 'supply', title: 'المخزون والمشتريات', path: '/supply', description: 'الموردون والمستودعات وطلبات الشراء والاستلام.', icon: Activity, requiredPermissions: ['supply.view'], moduleKeys: ['operations'] },
+  { id: 'workforce', title: 'الموارد البشرية والمناوبات', path: '/workforce', description: 'جدولة الدوام والإجازات وتسليم المناوبات.', icon: UsersRound, requiredPermissions: ['workforce.attend', 'workforce.view'], moduleKeys: ['operations'] },
   { id: 'inpatient', title: 'إدارة التنويم', path: '/inpatient', description: 'القبول ونقل الأسرة والمتابعة والخروج.', icon: Activity, requiredPermissions: ['operations.beds.view'], moduleKeys: ['operations'] },
   { id: 'billing', title: 'الفواتير والتحصيل', path: '/billing', description: 'متابعة الفواتير والمدفوعات وربط الخدمات.', icon: FileBarChart, requiredPermissions: ['operations.billing.view'], moduleKeys: ['operations'] },
   { id: 'reception', title: 'الاستقبال وقائمة الانتظار', path: '/reception', description: 'حجز المواعيد وتسجيل الوصول ومتابعة الخدمة.', icon: CalendarDays, requiredPermissions: ['operations.appointments.view'], moduleKeys: ['operations'] },
   { id: 'facility-privacy', title: 'خصوصية المنشأة والموافقات', path: '/facility-privacy', description: 'متابعة طلبات الوصول والموافقات والطوارئ ضمن المنشأة.', icon: ShieldCheck, requiredPermissions: ['patients.access_requests.view', 'patients.consents.view', 'patients.emergency_access.view', 'audit.view'], moduleKeys: ['patients'] },
   { id: 'ministry-scopes', title: 'نطاقات صلاحيات المحافظات', path: '/ministry-scopes', description: 'توزيع صلاحيات الموظفين حسب المحافظة.', icon: ShieldCheck, requiredPermissions: [], ministryOnly: true },
-  { id: 'ministry-administrative-units', title: 'المديريات والمناطق الصحية', path: '/ministry-administrative-units', description: 'إدارة الهيكل الإداري للمحافظات.', icon: Landmark, requiredPermissions: ['ministry.view'], ministryOnly: true },
-  { id: 'ministry-governorates', title: 'إدارة المحافظات', path: '/ministry-governorates', description: 'إدارة سجل المحافظات.', icon: Landmark, requiredPermissions: ['ministry.view'], ministryOnly: true },
+  { id: 'ministry-administrative-units', title: 'المديريات والمناطق الصحية', path: '/ministry-administrative-units', description: 'إدارة الهيكل الإداري للمحافظات.', icon: Network, requiredPermissions: ['ministry.view'], ministryOnly: true },
+  { id: 'ministry-governorates', title: 'إدارة المحافظات', path: '/ministry-governorates', description: 'إدارة سجل المحافظات.', icon: Map, requiredPermissions: ['ministry.view'], ministryOnly: true },
   { id: 'reports', title: 'التقارير والإحصائيات', path: '/reports', description: 'تقارير تشغيلية مجمعة مع إمكانية التصدير.', icon: FileBarChart, requiredPermissions: ['operations.appointments.view'], moduleKeys: ['operations'] },
   {
     id: 'ministry-professionals',
@@ -81,11 +99,20 @@ export const navigationItems: NavigationItem[] = [
   },
   {
     id: 'ministry-dashboard',
-    title: 'لوحة المؤشرات والإحصاءات المجمعة',
+    title: 'لوحة المؤشرات الوطنية',
     path: '/ministry-dashboard',
-    description: 'الإشراف على المنشآت والمؤشرات الوطنية المجمعة.',
-    icon: Landmark,
-    requiredPermissions: ['ministry.view'],
+    description: 'الرسوم والمؤشرات الصحية المجمّعة.',
+    icon: BarChart3,
+    requiredPermissions: ['statistics.view'],
+    ministryOnly: true,
+  },
+  {
+    id: 'ministry-facilities',
+    title: 'إدارة المنشآت الصحية',
+    path: '/ministry-facilities',
+    description: 'إضافة المنشآت وتعديلها وإدارة فروعها.',
+    icon: Building2,
+    requiredPermissions: ['facilities.view', 'facilities.create', 'facilities.update'],
     ministryOnly: true,
   },
   {
@@ -234,10 +261,16 @@ export function isNavigationItemAvailable(
   // surfaces even after selecting an organization context.
   if (auth.is_ministry_staff) {
     if (!auth.is_superuser) {
+      if (item.id === 'ministry-departments') return auth.permissions['facilities.view'] === true
+      if (item.id === 'ministry-facility-types') return auth.permissions['facility_types.view'] === true
+      if (item.id === 'ministry-governorates' || item.id === 'ministry-administrative-units') return auth.permissions['ministry.view'] === true
       if (item.id === 'ministry-professionals') return auth.permissions['professionals.view'] === true
       if (item.id === 'ministry-licenses') return auth.permissions['licenses.view'] === true || auth.permissions['licenses.create'] === true
       if (item.id === 'ministry-registry') return auth.permissions['registry.view'] === true || auth.permissions['registry.create'] === true
-      return item.id === 'ministry-dashboard' && ['statistics.view', 'facilities.view', 'facilities.create', 'facilities.update'].some((permission) => auth.permissions[permission] === true)
+      if (item.id === 'ministry-audit') return auth.permissions['audit.view'] === true
+      if (item.id === 'ministry-ai-models') return auth.permissions['ai_models.view'] === true
+      if (item.id === 'ministry-facilities') return ['facilities.view', 'facilities.create', 'facilities.update'].some((permission) => auth.permissions[permission] === true)
+      return item.id === 'ministry-dashboard' && auth.permissions['statistics.view'] === true
     }
     if (item.id === 'ministry-facility-types') {
       return auth.permissions['facility_types.view'] === true

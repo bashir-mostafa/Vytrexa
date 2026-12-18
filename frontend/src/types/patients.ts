@@ -1,5 +1,6 @@
 export interface MasterPatient {
   has_portal_account?: boolean
+  has_photo?: boolean
   id: number
   vytrexa_uid: string | null
   full_name: string

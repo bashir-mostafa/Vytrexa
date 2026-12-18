@@ -28,6 +28,7 @@ class MasterPatientSerializer(serializers.ModelSerializer):
         fields = [
             'id',
             'has_portal_account',
+            'has_photo',
             'vytrexa_uid',
             'full_name',
             'date_of_birth',
@@ -41,7 +42,12 @@ class MasterPatientSerializer(serializers.ModelSerializer):
             'created_at',
             'updated_at',
         ]
-        read_only_fields = ['id', 'is_active', 'merged_into', 'created_at', 'updated_at']
+        read_only_fields = ['id', 'has_photo', 'is_active', 'merged_into', 'created_at', 'updated_at']
+
+    has_photo = serializers.SerializerMethodField()
+
+    def get_has_photo(self, patient):
+        return False
 
     def get_has_portal_account(self, patient):
         return patient.portal_user_id is not None
@@ -60,6 +66,9 @@ class MasterPatientSerializer(serializers.ModelSerializer):
                 setattr(request, cache_name, set(ids))
             if instance.pk not in getattr(request, cache_name):
                 data.update(blood_type='', allergies=[], chronic_conditions=[])
+            else:
+                from patients.models import PatientIdentityPhoto
+                data['has_photo'] = PatientIdentityPhoto.objects.filter(patient_id=instance.pk).exists()
         return data
 
 

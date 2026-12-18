@@ -1,9 +1,13 @@
+import { DataTable, type TableSort } from '../../components/DataTable'
+import { sortTableRows } from '../../utils/tableSort'
 import { ModernSelect } from '../../components/ModernSelect'
 import { useEffect, useState, type FormEvent } from 'react'
-import { Building2, Pencil, Plus, Search, Trash2 } from 'lucide-react'
+import { Building2, Plus, Search } from 'lucide-react'
+import { TableAction } from '../../components/TableAction'
 import { apiClient } from '../../api/client'
 import { useAuth } from '../../context/AuthContext'
-import { ConfirmationDialog, ErrorAlert, LoadingState, Modal, PageHeader, Panel, PrimaryButton, SecondaryButton, SuccessAlert } from '../../components/OperationalUI'
+import { ErrorAlert, LoadingState, Modal, PageHeader, Panel, PrimaryButton, SecondaryButton, SuccessAlert } from '../../components/OperationalUI'
+import { RecordLifecycleActions } from '../../components/RecordLifecycleActions'
 
 interface FacilityType {
   id: number
@@ -38,7 +42,6 @@ export function MinistryFacilityTypesPage() {
   const [form, setForm] = useState(blank)
   const [editing, setEditing] = useState<number | null>(null)
   const [open, setOpen] = useState(false)
-  const [pendingDelete, setPendingDelete] = useState<FacilityType | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -46,6 +49,8 @@ export function MinistryFacilityTypesPage() {
   const [success, setSuccess] = useState('')
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('all')
+  const [sort, setSort] = useState<TableSort | null>(null)
+  const [page, setPage] = useState(1)
 
   async function load() {
     setLoading(true)
@@ -87,24 +92,16 @@ export function MinistryFacilityTypesPage() {
     } finally { setSaving(false) }
   }
 
-  async function remove() {
-    if (!pendingDelete || saving) return
-    setSaving(true)
-    setFormError('')
-    try {
-      await apiClient.delete('/api/ministry/facility-types/' + pendingDelete.id + '/')
-      setPendingDelete(null)
-      setSuccess('تم حذف النوع.')
-      await load()
-    } catch {
-      setFormError('تعذر الحذف. تحقق من صلاحيتك ومن عدم ارتباط النوع بمنشآت قائمة. يمكنك تعطيله من نافذة التعديل.')
-    } finally { setSaving(false) }
-  }
-
   const visible = rows.filter((row) =>
     (row.name + ' ' + row.description).includes(search.trim()) &&
     (status === 'all' || row.is_active === (status === 'active')),
   )
+  const sorted = sortTableRows(visible, sort, (row) => [
+    row.name, modules.filter((module) => row.allowed_modules.includes(module.key)).map((module) => module.name).join(' '),
+    Number(row.is_active),
+  ])
+  const pages = Math.max(1, Math.ceil(sorted.length / 10))
+  const currentPage = Math.min(page, pages)
 
   return <div dir="rtl" className="space-y-5">
     <PageHeader eyebrow="إدارة الوزارة" title="أنواع المنشآت الصحية"
@@ -116,11 +113,11 @@ export function MinistryFacilityTypesPage() {
       <div className="mb-5 flex flex-wrap items-end gap-3">
         <label className="min-w-52 flex-1 text-sm font-medium text-slate-700">البحث عن نوع
           <div className="relative mt-2"><Search size={18} className="pointer-events-none absolute right-3 top-3 text-slate-400" />
-            <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="ابحث بالاسم أو الوصف" className="h-11 w-full rounded-xl border border-slate-200 pr-10 pl-3 focus:border-teal-600 focus:outline-none" />
+            <input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1) }} placeholder="ابحث بالاسم أو الوصف" className="h-11 w-full rounded-xl border border-slate-200 pr-10 pl-3 focus:border-teal-600 focus:outline-none" />
           </div>
         </label>
         <label className="text-sm font-medium text-slate-700">الحالة
-          <ModernSelect value={status} onChange={(event) => setStatus(event.target.value)} className="mt-2 block h-11 rounded-xl border border-slate-200 bg-white px-4">
+          <ModernSelect value={status} onChange={(event) => { setStatus(event.target.value); setPage(1) }} className="mt-2 block h-11 rounded-xl border border-slate-200 bg-white px-4">
             <option value="all">جميع الحالات</option><option value="active">نشط</option><option value="inactive">معطل</option>
           </ModernSelect>
         </label>
@@ -128,11 +125,11 @@ export function MinistryFacilityTypesPage() {
       {loading ? <LoadingState label="جارٍ تحميل أنواع المنشآت…" /> : <>
         <p className="mb-3 text-sm text-slate-500">عدد النتائج {visible.length.toLocaleString('ar')}</p>
         <div className="overflow-x-auto rounded-xl border border-slate-200">
-          <table className="w-full min-w-[700px] text-right text-sm">
+          <DataTable sortableColumns={[0, 1, 2]} sort={sort} onSortChange={(next) => { setSort(next); setPage(1) }} className="w-full min-w-[700px] text-right text-sm">
             <thead className="bg-slate-50 text-slate-600"><tr>
               <th className="p-4">نوع المنشأة</th><th className="p-4">المكوّنات المتاحة</th><th className="p-4">الحالة</th><th className="p-4">الإجراءات</th>
             </tr></thead>
-            <tbody className="divide-y divide-slate-100">{visible.map((row) => <tr key={row.id} className="hover:bg-slate-50/60">
+            <tbody className="divide-y divide-slate-100">{sorted.slice((currentPage - 1) * 10, currentPage * 10).map((row) => <tr key={row.id} className="hover:bg-slate-50/60">
               <td className="max-w-xs p-4"><div className="flex items-center gap-3"><span className="rounded-xl bg-teal-50 p-2 text-teal-700"><Building2 size={20} /></span><span className="font-semibold">{row.name}</span></div>
                 {row.description && <p className="mt-2 leading-6 text-slate-500">{row.description}</p>}
               </td>
@@ -141,12 +138,20 @@ export function MinistryFacilityTypesPage() {
               )}{row.allowed_modules.length === 0 && <span className="text-slate-400">لم تُحدد مكوّنات</span>}</div></td>
               <td className="p-4"><span className={'whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium ' + (row.is_active ? 'bg-teal-50 text-teal-800' : 'bg-slate-100 text-slate-500')}>{row.is_active ? 'نشط' : 'معطل'}</span></td>
               <td className="p-4"><div className="flex gap-2">
-                {hasPermission('facility_types.update') && <SecondaryButton onClick={() => startEdit(row)}><Pencil size={15} />تعديل</SecondaryButton>}
-                {!row.is_system && hasPermission('facility_types.delete') && <button aria-label={'حذف ' + row.name} onClick={() => { setPendingDelete(row); setFormError('') }} className="rounded-lg p-2 text-rose-700 hover:bg-rose-50"><Trash2 size={17} /></button>}
+                {hasPermission('facility_types.update') && <TableAction action="edit" label={`تعديل ${row.name}`} onClick={() => startEdit(row)} />}
+                <RecordLifecycleActions name={row.name} active={row.is_active}
+                  canToggle={hasPermission('facility_types.update')} canDelete={!row.is_system && hasPermission('facility_types.delete')}
+                  onToggle={() => apiClient.patch(`/api/ministry/facility-types/${row.id}/`, { is_active: !row.is_active })}
+                  onDelete={() => apiClient.delete(`/api/ministry/facility-types/${row.id}/`)} onChanged={() => void load()} />
               </div></td>
             </tr>)}</tbody>
-          </table>
+          </DataTable>
           {visible.length === 0 && <p className="p-10 text-center text-slate-500">لا توجد أنواع تطابق البحث الحالي.</p>}
+        </div>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm">
+          <span className="text-slate-500">الصفحة {currentPage.toLocaleString('ar')} من {pages.toLocaleString('ar')}</span>
+          <div className="flex gap-2"><SecondaryButton disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>السابق</SecondaryButton>
+            <SecondaryButton disabled={currentPage >= pages} onClick={() => setPage(currentPage + 1)}>التالي</SecondaryButton></div>
         </div>
       </>}
     </Panel>
@@ -184,6 +189,5 @@ export function MinistryFacilityTypesPage() {
         <div className="flex justify-end gap-2 border-t border-slate-100 pt-4"><SecondaryButton disabled={saving} onClick={() => setOpen(false)}>إلغاء</SecondaryButton><PrimaryButton type="submit" disabled={saving}>{saving ? 'جارٍ الحفظ…' : 'حفظ النوع'}</PrimaryButton></div>
       </form>
     </Modal>}
-    {pendingDelete && <ConfirmationDialog title="حذف نوع المنشأة" message={'هل تريد حذف نوع «' + pendingDelete.name + '»؟ يمكن حذف الأنواع غير المرتبطة بمنشآت فقط.'} confirmLabel="حذف النوع" disabled={saving} error={formError} onClose={() => { if (!saving) setPendingDelete(null) }} onConfirm={() => void remove()} />}
   </div>
 }

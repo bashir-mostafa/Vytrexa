@@ -110,21 +110,21 @@ export function ModernSelect(props: SelectHTMLAttributes<HTMLSelectElement>) {
     </select>
     {invalid && <span className="mt-1 block text-xs text-rose-700">يرجى اختيار قيمة.</span>}
     {open && createPortal(<div ref={popup} dir={placement.direction} style={{ position: 'fixed', left: placement.left, width: placement.width, top: placement.top, bottom: placement.bottom, maxHeight: placement.maxHeight }}
-      className="modern-select-popup z-[100] overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-xl"
+      className="modern-select-popup z-[100] flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white p-2 shadow-xl"
       onKeyDown={(event) => {
         if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(true) }
         else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); navigate(event.key) }
         else if (event.key === 'Enter' && active >= 0) { event.preventDefault(); choose(active) }
         else if (event.key === 'Tab') close(true)
       }}>
-      <div className="mb-1.5 flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5">
+      <div className="modern-select-search mb-1.5 flex shrink-0 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5">
         <Search size={16} className="shrink-0 text-slate-400" aria-hidden="true" />
-        <input ref={search} role="combobox" aria-expanded="true" aria-controls={listId}
+        <input ref={search} role="combobox" aria-label="البحث في الخيارات" aria-expanded="true" aria-controls={listId}
           aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
           value={query} onChange={(event) => { setQuery(event.target.value); setActive(-1) }}
           placeholder="ابحث في الخيارات…" className="min-w-0 flex-1 bg-transparent py-2 text-sm outline-none" />
       </div>
-      <div id={listId} role="listbox" aria-multiselectable={multiple || undefined} style={{ maxHeight: Math.max(32, placement.maxHeight - 55) }} className="overflow-y-auto">
+      <div id={listId} role="listbox" aria-multiselectable={multiple || undefined} className="min-h-0 overflow-y-auto overscroll-contain">
         {filtered.length === 0 && <p className="px-3 py-3 text-sm text-slate-500">لا توجد نتائج.</p>}
         {filtered.map((choice) => <button type="button" role="option" key={choice.index} id={`${listId}-${choice.index}`}
           aria-selected={choice.selected} disabled={choice.disabled} onClick={() => choose(choice.index)}

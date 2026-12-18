@@ -1,6 +1,8 @@
+import { DataTable } from '../../components/DataTable'
+import { TableAction } from '../../components/TableAction'
 import { ModernSelect } from '../../components/ModernSelect'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { Boxes, PackagePlus, Pencil, Pill, Trash2 } from 'lucide-react'
+import { Boxes, PackagePlus, Pill } from 'lucide-react'
 import { apiClient, getApiErrorMessage } from '../../api/client'
 import {
   ConfirmationDialog,
@@ -282,7 +284,7 @@ export function PharmacyPage() {
           <EmptyState title="لا توجد دفعات مخزون" description="ستظهر هنا دفعات الأدوية المضافة لهذه المنشأة." />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-start">
+            <DataTable sortableColumns={[0, 1, 2, 3, 4]} className="w-full min-w-[760px] text-start">
             <thead><tr className="border-b border-slate-100 text-start text-xs font-bold uppercase text-slate-400"><th className="px-3 py-3">الدواء</th><th className="px-3 py-3">التشغيلة</th><th className="px-3 py-3">المتاح</th><th className="px-3 py-3">السعر</th><th className="px-3 py-3">تاريخ الصلاحية</th><th className="px-3 py-3">الإجراءات</th></tr></thead>
               <tbody className="divide-y divide-slate-100">
                 {stock.map((item) => (
@@ -291,18 +293,18 @@ export function PharmacyPage() {
                     <td className="px-3 py-3 text-sm text-slate-600">{item.batch_number}</td>
                     <td className="px-3 py-3 text-sm text-slate-600">{item.quantity_available}</td>
                     <td className="px-3 py-3 text-sm text-slate-600">{item.unit_price}</td>
-                    <td className="px-3 py-3 text-sm text-slate-600">
+                    <td data-sort={item.expiry_date} className="px-3 py-3 text-sm text-slate-600">
                       <span>{formatDate(item.expiry_date)}</span>
                       {item.expiry_date < today && <span className="ms-2 rounded-full bg-rose-50 px-2 py-1 text-[10px] font-semibold text-rose-700">منتهية الصلاحية</span>}
                       {item.expiry_date >= today && item.expiry_date <= expiringCutoff && <span className="ms-2 rounded-full bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-800">توشك على الانتهاء</span>}
                     </td>
                     <td className="whitespace-nowrap px-3 py-3">
-                      {canManageStock && <div className="flex gap-2"><SecondaryButton disabled={saving} onClick={() => startEditingStock(item)}><Pencil size={14} />تعديل</SecondaryButton><SecondaryButton disabled={saving} onClick={() => setDeletingStock(item)} className="text-rose-700"><Trash2 size={14} />حذف</SecondaryButton></div>}
+                      {canManageStock && <div className="flex gap-2"><TableAction action="edit" disabled={saving} onClick={() => startEditingStock(item)} /><TableAction action="delete" disabled={saving} onClick={() => setDeletingStock(item)} /></div>}
                     </td>
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </DataTable>
           </div>
         )}
         {!canManageStock && <p className="mt-3 text-xs text-slate-500">تتطلب إضافة المخزون صلاحية <code>operations.stock.manage</code>.</p>}

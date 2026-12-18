@@ -215,6 +215,8 @@ class PermissionGroup(models.Model):
     name = models.CharField(max_length=100)
     permissions = models.JSONField(default=dict)  # JSONB in PostgreSQL
     is_system = models.BooleanField(default=False)
+    is_active = models.BooleanField(default=True)
+    disabled_permissions = models.JSONField(default=dict, editable=False)
     deleted_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

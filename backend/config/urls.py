@@ -16,8 +16,11 @@ Including another URLconf
 """
 from django.contrib import admin
 from django.urls import path, include
+from config.health import liveness, readiness
 
 urlpatterns = [
+    path('health/live/', liveness),
+    path('health/ready/', readiness),
     path('admin/', admin.site.urls),
     path('api/auth/', include('accounts.urls')),
     path('api/core/', include('core.urls')),

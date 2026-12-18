@@ -2,6 +2,7 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
 from ministry.views import (
+    MinistryDepartmentDetailView,
     GovernorateScopeViewSet,
     ScopeOptionsViewSet,
     GovernorateViewSet,
@@ -11,6 +12,9 @@ from ministry.views import (
     ProfessionalDirectoryViewSet,
     deny_individual_ehr,
     FacilityTypeViewSet,
+    MinistryDepartmentListView,
+    DepartmentTemplateView,
+    DepartmentTemplateAssignView,
 )
 
 router = DefaultRouter()
@@ -24,6 +28,11 @@ router.register(r'professionals', ProfessionalDirectoryViewSet, basename='minist
 router.register(r'statistics', MinistryStatisticsView, basename='ministry-statistics')
 
 urlpatterns = [
+    path('departments/', MinistryDepartmentListView.as_view(), name='ministry-departments'),
+    path('departments/<int:pk>/', MinistryDepartmentDetailView.as_view(), name='ministry-department-detail'),
+    path('department-templates/', DepartmentTemplateView.as_view(), name='department-templates'),
+    path('department-templates/<int:pk>/', DepartmentTemplateView.as_view(), name='department-template-detail'),
+    path('department-templates/<int:pk>/assign/', DepartmentTemplateAssignView.as_view(), name='department-template-assign'),
     path('', include(router.urls)),
     path('<path:resource>', deny_individual_ehr, name='ministry-deny-ehr'),
 ]

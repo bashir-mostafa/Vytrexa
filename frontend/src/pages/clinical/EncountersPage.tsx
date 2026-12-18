@@ -1,3 +1,5 @@
+import { DataTable } from '../../components/DataTable'
+import { TableAction } from '../../components/TableAction'
 import { ModernSelect } from '../../components/ModernSelect'
 import { Activity, Plus } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
@@ -183,7 +185,7 @@ export function EncountersPage() {
           <EmptyState title={encounters.length ? 'لا توجد زيارات تطابق عوامل التصفية' : 'لا توجد زيارات بعد'} description={encounters.length ? 'عدّل عوامل التصفية لعرض نتائج أخرى.' : 'ستظهر الزيارات الجديدة في هذا السجل.'} />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[800px] text-start">
+            <DataTable sortableColumns={[0, 1, 2, 3, 4, 5]} className="w-full min-w-[800px] text-start">
               <thead>
                 <tr className="border-b border-slate-100 text-[11px] font-bold uppercase tracking-wider text-slate-400">
                   <th className="px-3 py-3">المريض</th>
@@ -198,7 +200,7 @@ export function EncountersPage() {
               <tbody className="divide-y divide-slate-100">
                 {filteredEncounters.map((encounter) => (
                   <tr key={encounter.id} className="hover:bg-slate-50/80">
-                    <td className="px-3 py-4">
+                    <td data-sort={encounter.patient} className="px-3 py-4">
                       <LinkPatient id={encounter.patient} canViewPatient={canViewPatients} />
                     </td>
                     <td className="px-3 py-4">
@@ -207,13 +209,13 @@ export function EncountersPage() {
                     </td>
                     <td className="px-3 py-4 text-sm text-slate-600">{departmentNames.get(encounter.department) ?? `القسم رقم ${encounter.department}`}</td>
                     <td className="px-3 py-4 text-sm text-slate-600">مقدم الرعاية رقم {encounter.provider}</td>
-                    <td className="px-3 py-4 text-sm text-slate-600">{formatDateTime(encounter.started_at)}</td>
+                    <td data-sort={encounter.started_at} className="px-3 py-4 text-sm text-slate-600">{formatDateTime(encounter.started_at)}</td>
                     <td className="px-3 py-4"><StatusBadge value={encounter.status} /></td>
-                    <td className="whitespace-nowrap px-3 py-4 text-end"><button type="button" onClick={() => navigate(`/clinical/${encounter.id}`)} className="text-sm font-semibold text-teal-800 hover:underline">فتح الملف السريري</button></td>
+                    <td className="whitespace-nowrap px-3 py-4 text-end"><TableAction action="open" label="فتح الملف السريري" onClick={() => navigate(`/clinical/${encounter.id}`)} /></td>
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </DataTable>
           </div>
         )}
       </Panel>

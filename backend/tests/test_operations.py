@@ -8,9 +8,10 @@ from django.core.exceptions import ValidationError
 from django.db import DatabaseError, connection, transaction
 from django.utils import timezone
 from rest_framework.test import APIClient
+from rest_framework_simplejwt.tokens import AccessToken
 
 from accounts.models import AuditLog, Membership, User
-from clinical.models import Encounter, Prescription
+from clinical.models import Encounter, Prescription, ClinicalOrder
 from core.context import set_current_tenant_id, set_current_user_id
 from core.models import Department, Organization
 from operations.models import (
@@ -23,7 +24,7 @@ from operations.models import (
     Payment,
     Ward,
 )
-from patients.models import MasterPatient, PatientLink
+from patients.models import MasterPatient, PatientLink, Consent
 
 pytestmark = pytest.mark.django_db
 
@@ -41,6 +42,14 @@ OPERATIONS_PERMISSIONS = {
     'pharmacy.dispense': True,
     'clinical.view': True,
     'clinical.create': True,
+    'clinical.update': True,
+    'workforce.view': True,
+    'workforce.manage': True,
+    'workforce.approve': True,
+    'workforce.attend': True,
+    'supply.view': True,
+    'supply.manage': True,
+    'supply.approve': True,
 }
 
 
@@ -450,6 +459,123 @@ def test_operations_endpoints_require_permissions(operations_world):
         **tenant_headers(world['organization_a']),
     )
     assert response.status_code == 403
+
+
+def test_care_services_and_referral_consent(operations_world):
+    world = operations_world
+    org, target = world['organization_a'], world['organization_b']
+    client, receiver = api_for(world['user_a']), api_for(world['user_b'])
+    headers, other_headers = tenant_headers(org), tenant_headers(target)
+    encounter = world['encounter']
+    emergency = client.post('/api/operations/emergency-visits/', {
+        'encounter': encounter.pk, 'priority': 'standard',
+    }, format='json', **headers)
+    assert emergency.status_code == 201, emergency.data
+    assert client.post(f"/api/operations/emergency-visits/{emergency.data['id']}/transition/",
+                       {'status': 'in_care'}, format='json', **headers).status_code == 200
+    set_current_tenant_id(org.pk)
+    imaging_order = ClinicalOrder.all_objects.create(
+        organization=org, encounter=encounter, patient=world['patient'], ordered_by=world['user_a'],
+        order_type='radiology', test_name='Imaging study',
+    )
+    report = client.post('/api/operations/imaging-reports/', {
+        'order': imaging_order.pk, 'report': 'Documented findings',
+    }, format='json', **headers)
+    assert report.status_code == 201, report.data
+    finalized = client.post(f"/api/operations/imaging-reports/{report.data['id']}/finalize/",
+                            {}, format='json', **headers)
+    assert finalized.status_code == 200, finalized.data
+    imaging_order.refresh_from_db()
+    assert imaging_order.status == 'completed'
+    room = client.post('/api/operations/surgery-rooms/', {'department': world['ward'].department_id,
+                       'name': 'Room 1'}, format='json', **headers)
+    assert room.status_code == 201, room.data
+    start = timezone.now() + timedelta(days=1)
+    booking = {'encounter': encounter.pk, 'room': room.data['id'], 'starts_at': start.isoformat(),
+               'ends_at': (start + timedelta(hours=2)).isoformat(), 'procedure': 'Procedure',
+               'team': [world['user_a'].pk]}
+    booked = client.post('/api/operations/surgery-bookings/', booking, format='json', **headers)
+    assert booked.status_code == 201, booked.data
+    assert client.post('/api/operations/surgery-bookings/', booking, format='json', **headers).status_code == 400
+    token = AccessToken.for_user(world['user_a'])
+    token['org_id'] = org.pk
+    directory_client = APIClient()
+    directory_client.credentials(HTTP_AUTHORIZATION=f'Bearer {token}')
+    referral = directory_client.post('/api/operations/care-referrals/', {
+        'encounter': encounter.pk, 'target': target.pk, 'reason': 'Referral',
+    }, format='json', **headers)
+    assert referral.status_code == 201, referral.data
+    path = f"/api/operations/care-referrals/{referral.data['id']}/transition/"
+    assert receiver.post(path, {'status': 'accepted'}, format='json', **other_headers).status_code == 404
+    set_current_tenant_id(org.pk)
+    Consent.all_objects.create(patient=world['patient'], granted_by_org=org, granted_to_org=target,
+        granted_by_user=world['user_a'], scope={'encounters': True}, expires_at=timezone.now() + timedelta(hours=2))
+    accepted = receiver.post(path, {'status': 'accepted'}, format='json', **other_headers)
+    assert accepted.status_code == 200, accepted.data
+
+
+def test_supply_purchase_receipt_and_transfer(operations_world):
+    world = operations_world
+    org = world['organization_a']
+    set_current_tenant_id(org.pk)
+    reviewer = User.objects.create(username=f'reviewer-{uuid4().hex}', email=f'{uuid4().hex}@example.test',
+                                  full_name='Reviewer', organization=org)
+    Membership.objects.create(user=reviewer, organization=org, extra_permissions=OPERATIONS_PERMISSIONS, is_active=True)
+    client, approver, headers = api_for(world['user_a']), api_for(reviewer), tenant_headers(org)
+    supplier = client.post('/api/operations/suppliers/', {'name': 'Supplier'}, format='json', **headers)
+    warehouse = client.post('/api/operations/warehouses/', {'name': 'Main'}, format='json', **headers)
+    second = client.post('/api/operations/warehouses/', {'name': 'Second'}, format='json', **headers)
+    item = client.post('/api/operations/supply-items/', {'name': 'Gloves', 'code': 'G1', 'unit': 'box'},
+                       format='json', **headers)
+    assert all(r.status_code == 201 for r in (supplier, warehouse, second, item))
+    order = client.post('/api/operations/purchase-orders/', {
+        'supplier': supplier.data['id'], 'warehouse': warehouse.data['id'],
+        'lines': [{'item': item.data['id'], 'quantity': 10, 'unit_price': '2.00'}],
+    }, format='json', **headers)
+    assert order.status_code == 201, order.data
+    path = f"/api/operations/purchase-orders/{order.data['id']}"
+    edited = client.put(path + '/', {
+        'supplier': supplier.data['id'], 'warehouse': warehouse.data['id'],
+        'lines': [{'item': item.data['id'], 'quantity': 10, 'unit_price': '3.00'}],
+    }, format='json', **headers)
+    assert edited.status_code == 200 and edited.data['lines'][0]['unit_price'] == '3.00', edited.data
+    assert client.post(path + '/transition/', {'status': 'submitted'}, format='json', **headers).status_code == 200
+    assert client.post(path + '/transition/', {'status': 'approved'}, format='json', **headers).status_code == 403
+    assert approver.post(path + '/transition/', {'status': 'approved'}, format='json', **headers).status_code == 200
+    receipt = {'item': item.data['id'], 'quantity': 6, 'reference': 'R-1'}
+    assert client.post(path + '/receive/', receipt, format='json', **headers).status_code == 200
+    assert client.post(path + '/receive/', receipt, format='json', **headers).status_code == 400
+    transfer = {'item': item.data['id'], 'from_warehouse': warehouse.data['id'],
+                'to_warehouse': second.data['id'], 'quantity': 4, 'reference': 'T-1'}
+    assert client.post('/api/operations/supply-stock/transfer/', transfer, format='json', **headers).status_code == 200
+    assert client.post('/api/operations/supply-stock/transfer/', transfer, format='json', **headers).status_code == 400
+    balances = client.get('/api/operations/supply-stock/', **headers)
+    assert sorted(b['quantity'] for b in balances.data) == [2, 4]
+
+
+def test_workforce_scheduling_and_leave_conflicts(operations_world):
+    world = operations_world
+    org = world['organization_a']
+    client = api_for(world['user_a'])
+    headers = tenant_headers(org)
+    start = timezone.now() + timedelta(days=2)
+    payload = {'user': world['user_a'].pk, 'department': world['ward'].department_id,
+               'starts_at': start.isoformat(), 'ends_at': (start + timedelta(hours=8)).isoformat()}
+    shift = client.post('/api/operations/staff-shifts/', payload, format='json', **headers)
+    assert shift.status_code == 201, shift.data
+    assert client.post('/api/operations/staff-shifts/', payload, format='json', **headers).status_code == 400
+    path = f"/api/operations/staff-shifts/{shift.data['id']}"
+    assert client.post(path + '/attendance/', {'operation': 'check_in'}, format='json', **headers).status_code == 200
+    assert client.post(path + '/cancel/', {}, format='json', **headers).status_code == 400
+    assert client.post(path + '/attendance/', {'operation': 'check_out'}, format='json', **headers).status_code == 200
+    leave = client.post('/api/operations/staff-leaves/', {
+        'starts_at': payload['starts_at'], 'ends_at': payload['ends_at'], 'reason': 'Leave',
+    }, format='json', **headers)
+    assert leave.status_code == 201, leave.data
+    assert client.post(f"/api/operations/staff-leaves/{leave.data['id']}/review/",
+                       {'status': 'approved'}, format='json', **headers).status_code == 403
+    other = api_for(world['user_b']).get('/api/operations/staff-shifts/', **tenant_headers(world['organization_b']))
+    assert other.status_code == 200 and other.data == []
 
 
 def test_inpatient_transfer_notes_and_discharge(operations_world):

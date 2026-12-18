@@ -56,7 +56,7 @@ ALL_MODULES = {
 }
 
 FACILITY_DEFINITIONS = (
-    ('hq', 'مقر فيتريكسا التجريبي', 'hq', None),
+    ('hq', 'وزارة الصحة', 'hq', None),
     ('hospital', 'مستشفى فيتريكسا التجريبي', 'hospital', 'hq'),
     ('clinic', 'عيادة الرعاية الأولية التجريبية', 'clinic', 'hospital'),
     ('lab', 'مختبر التشخيص التجريبي', 'lab', 'hospital'),
@@ -363,6 +363,13 @@ class Command(BaseCommand):
         organizations = {}
         for key, name, org_type, parent_key in FACILITY_DEFINITIONS:
             parent = organizations.get(parent_key)
+            if key == 'hq':
+                existing = Organization.objects.filter(
+                    name=name, org_type=org_type, parent__isnull=True, deleted_at__isnull=True,
+                ).order_by('pk').first()
+                if existing:
+                    organizations[key] = existing
+                    continue
             organization = _upsert(
                 Organization,
                 {'name': name, 'org_type': org_type},

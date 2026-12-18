@@ -1,11 +1,11 @@
 from accounts.models import MinistryGovernorateScope
 
 SCOPE_PERMISSIONS = {
-    'facilities.view', 'facilities.create', 'facilities.update', 'statistics.view',
+    'facilities.view', 'facilities.create', 'facilities.update', 'facilities.delete', 'statistics.view',
     'managers.view', 'managers.assign', 'managers.revoke',
     'professionals.view', 'licenses.view', 'licenses.create', 'licenses.update',
     'licenses.verify', 'licenses.suspend', 'licenses.revoke',
-    'registry.view', 'registry.create', 'registry.update', 'registry.link',
+    'registry.view', 'registry.create', 'registry.update', 'registry.link', 'audit.view',
 }
 
 

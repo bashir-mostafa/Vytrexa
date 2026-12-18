@@ -6,7 +6,7 @@ import { useNavigate } from 'react-router-dom'
 import { getApiErrorMessage } from '../api/client'
 import { useAuth } from '../context/AuthContext'
 
-export function OrganizationSwitcher() {
+export function OrganizationSwitcher({ compact = false }: { compact?: boolean }) {
   const getTypeLabel = useFacilityTypeLabel()
   const navigate = useNavigate()
   const {
@@ -22,6 +22,10 @@ export function OrganizationSwitcher() {
   const [error, setError] = useState('')
 
   async function handleChange(value: string) {
+    if (value === '' && isSuperOrMinistry) {
+      if (active_organization_id) await returnToMinistry()
+      return
+    }
     const organizationId = Number(value)
     if (!Number.isSafeInteger(organizationId) || organizationId === active_organization_id) return
 
@@ -39,7 +43,7 @@ export function OrganizationSwitcher() {
 
   async function returnToMinistry() {
     setError(''); setIsSwitching(true)
-    try { await switchOrganization(null); navigate('/ministry-dashboard') }
+    try { await switchOrganization(null); navigate('/') }
     catch (switchError) { setError(getApiErrorMessage(switchError)) }
     finally { setIsSwitching(false) }
   }
@@ -65,14 +69,14 @@ export function OrganizationSwitcher() {
   const canSwitch = switchableOrganizations.length > 0
 
   if (is_patient_portal && !active_organization_id && !canSwitch && !is_ministry_staff) {
-    return <div className="flex min-h-11 items-center gap-2 rounded-xl border border-teal-100 bg-teal-50 px-3 text-sm font-semibold text-teal-900">
+    return <div className={`flex items-center gap-2 rounded-xl border border-teal-100 bg-teal-50 px-3 text-sm font-semibold text-teal-900 ${compact ? 'h-9' : 'min-h-11'}`}>
       <Building2 size={17} aria-hidden="true" /> بوابة المريض
     </div>
   }
 
   if (ministryWithoutFacilityMembership && organizations.length === 0) {
     return (
-      <div className="flex min-h-11 items-center gap-2 rounded-xl border border-indigo-100 bg-indigo-50 px-3 text-sm font-semibold text-indigo-900">
+      <div className={`flex items-center gap-2 rounded-xl border border-indigo-100 bg-indigo-50 px-3 text-sm font-semibold text-indigo-900 ${compact ? 'h-9' : 'min-h-11'}`}>
         <Building2 size={17} aria-hidden="true" />
         بوابة الوزارة · لا توجد منشآت متاحة
       </div>
@@ -87,12 +91,13 @@ export function OrganizationSwitcher() {
         <ModernSelect
           id="active-organization"
           value={active_organization_id ?? ''}
-          disabled={!canSwitch || isSwitching || switchableOrganizations.length === 0}
+          disabled={isSwitching || (!canSwitch && !(isSuperOrMinistry && active_organization_id))}
           onChange={(event) => void handleChange(event.target.value)}
-          className="h-11 w-full min-w-0 appearance-none rounded-xl border border-slate-200 bg-white ps-10 pe-10 text-sm font-semibold text-slate-800 shadow-sm outline-none transition hover:border-teal-300 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500"
+          className={`w-full min-w-0 appearance-none border border-slate-200 bg-white ps-10 pe-9 font-semibold text-slate-800 outline-none transition hover:border-teal-300 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 ${compact ? 'header-organization-select h-9 rounded-lg text-xs' : 'h-11 rounded-xl text-sm shadow-sm'}`}
           aria-describedby={error ? 'organization-switch-error' : undefined}
         >
-          {switchableOrganizations.length === 0 && (
+          {isSuperOrMinistry && <option value="">السياق الوطني للوزارة</option>}
+          {!isSuperOrMinistry && switchableOrganizations.length === 0 && (
             <option value="">لم يتم اختيار منشأة</option>
           )}
           {switchableOrganizations.map((organization) => (
@@ -104,7 +109,7 @@ export function OrganizationSwitcher() {
             </option>
           ))}
         </ModernSelect>
-        {isSuperOrMinistry && active_organization_id && (
+        {!compact && isSuperOrMinistry && active_organization_id && (
           <Crown className="pointer-events-none absolute start-8 top-1/2 -translate-y-1/2 text-amber-500" size={14} aria-label="وضع الإشراف" />
         )}
         <ChevronDown className="pointer-events-none absolute end-3 text-slate-400" size={16} aria-hidden="true" />
@@ -112,7 +117,7 @@ export function OrganizationSwitcher() {
           <span className="absolute -end-6 h-4 w-4 animate-spin rounded-full border-2 border-teal-700 border-t-transparent" />
         )}
       </div>
-      {isSuperOrMinistry && active_organization_id && (
+      {!compact && isSuperOrMinistry && active_organization_id && (
         <button type="button" disabled={isSwitching} onClick={() => void returnToMinistry()} className="mt-1 text-xs font-semibold text-teal-700 hover:underline disabled:opacity-50">العودة إلى الوزارة</button>
       )}
       {error && (
@@ -120,7 +125,7 @@ export function OrganizationSwitcher() {
           {error}
         </p>
       )}
-      {activeOrganization && (
+      {!compact && activeOrganization && (
         <p className="mt-1 truncate ps-1 text-[11px] text-slate-500">
           {getTypeLabel(activeOrganization.org_type)}
           {activeOrganization.is_primary ? ' · المنشأة الرئيسية' : ''}

@@ -8,7 +8,8 @@ from core.models import Department, Organization
 class DepartmentSummarySerializer(serializers.ModelSerializer):
     class Meta:
         model = Department
-        fields = ['id', 'name', 'code', 'is_active']
+        fields = ['id', 'name', 'code', 'is_active', 'template_id']
+        read_only_fields = fields
 
 
 class StaffPermissionGroupSerializer(serializers.ModelSerializer):

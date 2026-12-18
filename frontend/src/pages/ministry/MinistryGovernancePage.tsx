@@ -1,9 +1,11 @@
 import { ModernSelect } from '../../components/ModernSelect'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useFacilityTypeLabel } from '../../hooks/useFacilityTypeLabel'
-import { BadgeCheck, Building2, Landmark, Plus, UserPlus } from 'lucide-react'
+import { ArrowRight, Building2, Eye, Plus } from 'lucide-react'
 import { apiClient, getApiErrorMessage } from '../../api/client'
-import { OrganizationHierarchyTree } from '../../components/OrganizationHierarchyTree'
+import { DataTable, type TableSort } from '../../components/DataTable'
+import { TableAction } from '../../components/TableAction'
+import { FacilityLifecycleActions } from '../../components/FacilityLifecycleActions'
 import {
   EmptyState,
   ErrorAlert,
@@ -12,9 +14,7 @@ import {
   PrimaryButton,
   StatusBadge,
   SuccessAlert,
-  UserOnboardingModal,
 } from '../../components/OperationalUI'
-import { formatDate } from '../../utils/format'
 import { moduleLabels } from '../../utils/labels'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
@@ -91,48 +91,6 @@ const blankFacilityForm = (): FacilityForm => ({
   is_active: true,
 })
 
-interface ProfessionalLicense {
-  id: number
-  user_id: number
-  user_name: string
-  user_email: string
-  organization_id: number | null
-  organization_name: string | null
-  department_name: string | null
-  license_number: string
-  specialty: string
-  status: string
-  expires_at: string
-  issuing_authority: string
-  is_valid: boolean
-  days_until_expiry: number
-}
-
-interface ProtectedCount {
-  value: number | string
-  suppressed: boolean
-}
-
-interface MinistryStatistics {
-  facilities_by_type: Record<string, ProtectedCount>
-  encounters: ProtectedCount
-  diagnoses_by_icd10_category: Record<string, ProtectedCount>
-  lab_orders: ProtectedCount
-  admissions: ProtectedCount
-  facility_metrics: {
-    organization_id: number
-    organization_name: string
-    organization_type: string
-    encounters: ProtectedCount
-    lab_orders: ProtectedCount
-    admissions: ProtectedCount
-    active_admissions: ProtectedCount
-    beds: number
-    occupied_beds: ProtectedCount
-    occupancy_rate: ProtectedCount
-  }[]
-}
-
 type ListResponse<T> = T[] | { results?: T[] }
 
 function asList<T>(payload: ListResponse<T>): T[] {
@@ -142,7 +100,7 @@ function asList<T>(payload: ListResponse<T>): T[] {
 export function MinistryGovernancePage() {
   const getTypeLabel = useFacilityTypeLabel()
   const navigate = useNavigate()
-  const { active_organization_id, is_superuser, hasPermission, hasGovernoratePermission } = useAuth()
+  const { hasPermission, hasGovernoratePermission } = useAuth()
 
   const [facilities, setFacilities] = useState<FacilityNode[]>([])
   const [facilityTypeRecords, setFacilityTypeRecords] = useState<FacilityTypeRecord[]>([])
@@ -152,25 +110,6 @@ export function MinistryGovernancePage() {
       .then(({ data }) => setGovernorates(data))
       .catch(() => setActionError('تعذر تحميل سجل المحافظات.'))
   }, [])
-  const [licenses, setLicenses] = useState<ProfessionalLicense[]>([])
-  const [statistics, setStatistics] = useState<MinistryStatistics | null>(null)
-  const [statisticsGovernorate, setStatisticsGovernorate] = useState('')
-  const [statisticsDistrict, setStatisticsDistrict] = useState('')
-  const [statisticsDistricts, setStatisticsDistricts] = useState<{ id: number; name: string }[]>([])
-  const [districtsLoading, setDistrictsLoading] = useState(false)
-  const [districtsError, setDistrictsError] = useState('')
-  useEffect(() => {
-    let active = true
-    if (!statisticsGovernorate) return () => { active = false }
-    setDistrictsLoading(true)
-    setDistrictsError('')
-    apiClient.get<{ id: number; name: string }[]>(`/api/ministry/statistics/districts/?governorate=${statisticsGovernorate}`)
-      .then(({ data }) => { if (active) setStatisticsDistricts(data) })
-      .catch(() => { if (active) setDistrictsError('تعذر تحميل المناطق الصحية.') })
-      .finally(() => { if (active) setDistrictsLoading(false) })
-    return () => { active = false }
-  }, [statisticsGovernorate])
-  const [licenseDates, setLicenseDates] = useState<Record<number, string>>({})
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [actionError, setActionError] = useState('')
@@ -180,88 +119,80 @@ export function MinistryGovernancePage() {
   const [editingFacility, setEditingFacility] = useState<FacilityNode | null>(null)
   const [facilityFormOpen, setFacilityFormOpen] = useState(false)
   const [facilityFormErrors, setFacilityFormErrors] = useState<Record<string, string>>({})
-  const [userOnboardingOpen, setUserOnboardingOpen] = useState(false)
-  const [userOnboardingDefaultOrg, setUserOnboardingDefaultOrg] = useState<number | null>(null)
 
   const loadData = useCallback(async () => {
     setLoading(true)
     setLoadError('')
     try {
-      const statisticsParams = new URLSearchParams()
-      if (active_organization_id) statisticsParams.set('organization', String(active_organization_id))
-      if (statisticsGovernorate) statisticsParams.set('governorate', statisticsGovernorate)
-      if (statisticsDistrict) statisticsParams.set('district', statisticsDistrict)
-      const statisticsQuery = statisticsParams.toString()
-      const [facilityResponse, licenseResponse, statisticsResponse] = await Promise.all([
+      const [facilityResponse, typeResponse] = await Promise.all([
         apiClient.get<ListResponse<FacilityNode>>('/api/ministry/facilities/'),
-        is_superuser ? apiClient.get<ListResponse<ProfessionalLicense>>('/api/ministry/licenses/') : Promise.resolve({ data: [] as ProfessionalLicense[] }),
-        hasPermission('statistics.view') ? apiClient.get<MinistryStatistics>(`/api/ministry/statistics/${statisticsQuery ? `?${statisticsQuery}` : ''}`) : Promise.resolve({ data: null }),
+        apiClient.get<FacilityTypeRecord[]>('/api/core/facility-type-catalog/'),
       ])
-      const typeResponse = await apiClient.get<FacilityTypeRecord[]>('/api/core/facility-type-catalog/')
-      const licenseList = asList(licenseResponse.data)
       setFacilities(asList(facilityResponse.data))
       setFacilityTypeRecords(typeResponse.data.filter((type) => type.is_active))
-      setLicenses(licenseList)
-      setLicenseDates(Object.fromEntries(licenseList.map((license) => [license.id, license.expires_at])))
-      setStatistics(statisticsResponse.data)
     } catch (error) {
       setLoadError(getApiErrorMessage(error))
     } finally {
       setLoading(false)
     }
-  }, [active_organization_id, is_superuser, hasPermission, statisticsGovernorate, statisticsDistrict])
+  }, [])
 
   useEffect(() => {
     void loadData()
   }, [loadData])
 
-  async function licenseAction(licenseId: number, action: 'verify' | 'suspend') {
-    setSavingId(licenseId)
-    setActionError('')
-    setSuccess('')
-    try {
-      await apiClient.post(`/api/ministry/licenses/${licenseId}/${action}/`)
-      setSuccess(action === 'verify' ? 'تم التحقق من الترخيص.' : 'تم إيقاف الترخيص.')
-      await loadData()
-    } catch (error) {
-      setActionError(getApiErrorMessage(error))
-    } finally {
-      setSavingId(null)
-    }
-  }
-
-  async function updateExpiry(license: ProfessionalLicense) {
-    setSavingId(license.id)
-    setActionError('')
-    setSuccess('')
-    try {
-      await apiClient.patch(`/api/ministry/licenses/${license.id}/`, {
-        expires_at: licenseDates[license.id],
-      })
-      setSuccess('تم تحديث تاريخ انتهاء الترخيص المهني.')
-      await loadData()
-    } catch (error) {
-      setActionError(getApiErrorMessage(error))
-    } finally {
-      setSavingId(null)
-    }
-  }
-
   const flatFacilities = flattenFacilities(facilities)
   const [facilityPage, setFacilityPage] = useState(1)
+  const [facilitySort, setFacilitySort] = useState<TableSort | null>(null)
   const [facilitySearch, setFacilitySearch] = useState('')
-  const filteredFacilities = flatFacilities.filter((facility) => facility.name.toLowerCase().includes(facilitySearch.toLowerCase()))
+  const [parentId, setParentId] = useState<number | null>(null)
+  const selectedParent = flatFacilities.find((facility) => facility.id === parentId)
+  const formParent = flatFacilities.find((facility) => String(facility.id) === facilityForm.parent_id)
+  const inheritedGovernorate = formParent?.governorate || ''
+  const ministryRoots = facilities.flatMap((facility) => facility.org_type === 'hq' ? facility.children : [facility])
+  const query = facilitySearch.trim().toLocaleLowerCase('ar')
+  const levelFacilities = selectedParent ? selectedParent.children : ministryRoots
+  const filteredFacilities = (query ? flatFacilities.filter((facility) => facility.org_type !== 'hq' &&
+    [facility.name, facility.governorate ?? '', getTypeLabel(facility.org_type)].some((value) => value.toLocaleLowerCase('ar').includes(query))) : levelFacilities)
   const facilityPageCount = Math.max(1, Math.ceil(filteredFacilities.length / 10))
-  const visibleFacilities = filteredFacilities.slice((facilityPage - 1) * 10, facilityPage * 10)
+  const sortedFacilities = [...filteredFacilities].sort((a, b) => {
+    if (!facilitySort) return 0
+    const values = (facility: FacilityNode) => [facility.name, getTypeLabel(facility.org_type), facility.governorate ?? '', facility.parent_name ?? 'وزارة الصحة', facility.children.length, facility.status]
+    const left = values(a)[facilitySort.column]
+    const right = values(b)[facilitySort.column]
+    return (facilitySort.direction === 'asc' ? 1 : -1) * String(left).localeCompare(String(right), 'ar', { numeric: true })
+  })
+  const visibleFacilities = sortedFacilities.slice((facilityPage - 1) * 10, facilityPage * 10)
 
-  function startCreateFacility(parentId?: number | unknown) {
+  const breadcrumbs: FacilityNode[] = []
+  const visited = new Set<number>()
+  let ancestor = selectedParent
+  while (ancestor && ancestor.org_type !== 'hq' && !visited.has(ancestor.id)) {
+    breadcrumbs.unshift(ancestor)
+    visited.add(ancestor.id)
+    ancestor = flatFacilities.find((facility) => facility.id === ancestor?.parent_id)
+  }
+
+  function openChildren(id: number | null) {
+    setParentId(id)
+    setFacilitySearch('')
+    setFacilityPage(1)
+    setFacilitySort(null)
+  }
+
+  function startCreateFacility(parentId?: number) {
     setEditingFacility(null)
     const blank = blankFacilityForm()
+    const rootHeadquarters = facilities.filter((facility) => facility.org_type === 'hq')
+    const effectiveParentId = parentId ?? (rootHeadquarters.length === 1 ? rootHeadquarters[0].id : undefined)
+    const parent = flatFacilities.find((facility) => facility.id === effectiveParentId)
+    if (parent?.org_type === 'directorate' && facilityTypeRecords.some((type) => type.code === 'district')) blank.org_type = 'district'
+    else if ((!parent || parent.org_type === 'hq') && facilityTypeRecords.some((type) => type.code === 'directorate')) blank.org_type = 'directorate'
     const selectedType = facilityTypeRecords.find((type) => type.code === blank.org_type)
     if (selectedType) blank.enabled_modules = { ...selectedType.default_modules }
-    if (typeof parentId === 'number') {
-      blank.parent_id = String(parentId)
-      blank.governorate = flatFacilities.find((facility) => facility.id === parentId)?.governorate ?? ''
+    if (effectiveParentId) {
+      blank.parent_id = String(effectiveParentId)
+      blank.governorate = parent?.governorate ?? ''
     }
     setFacilityForm(blank)
     setFacilityFormOpen(true)
@@ -270,10 +201,6 @@ export function MinistryGovernancePage() {
   }
 
   function startEditFacility(facility: FacilityNode) {
-    if (['directorate', 'district'].includes(facility.org_type)) {
-      navigate('/ministry-administrative-units')
-      return
-    }
     setEditingFacility(facility)
     setFacilityForm({
       name: facility.name,
@@ -305,7 +232,7 @@ export function MinistryGovernancePage() {
     setSuccess('')
     const payload = {
       name: trimmedName,
-      governorate: facilityForm.governorate,
+      governorate: inheritedGovernorate || facilityForm.governorate,
       org_type: facilityForm.org_type,
       parent_id: facilityForm.parent_id ? Number(facilityForm.parent_id) : null,
       enabled_modules: facilityForm.enabled_modules,
@@ -328,22 +255,16 @@ export function MinistryGovernancePage() {
     }
   }
 
-  // Open UserOnboardingModal with default organization
-  const openUserOnboarding = useCallback((organizationId?: number) => {
-    setUserOnboardingDefaultOrg(organizationId ?? null)
-    setUserOnboardingOpen(true)
-  }, [])
 
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="حوكمة الوزارة"
-        title="الإشراف على المنشآت"
-        description="راجع التسلسل الهرمي للمنشآت وحالة التراخيص المهنية والإحصاءات المجمّعة المحمية للخصوصية."
-        action={<div className="flex flex-wrap items-center gap-2">{hasPermission('facilities.create') && <button type="button" onClick={startCreateFacility} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"><Plus size={15} />إضافة منشأة</button>}{is_superuser && <button type="button" onClick={() => openUserOnboarding()} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-indigo-700 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-800"><UserPlus size={15} />إنشاء حساب مستخدم / مدير منشأة</button>}<span className="inline-flex items-center gap-2 rounded-full bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-800"><Landmark size={15} /> بيانات مجمّعة فقط</span></div>}
+        eyebrow="إدارة المنشآت"
+        title="إدارة المنشآت الصحية"
+        description="أدر المنشآت وفروعها ووحداتها ضمن نطاق صلاحياتك."
+        action={hasPermission('facilities.create') && <button type="button" onClick={() => startCreateFacility(parentId ?? undefined)} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"><Plus size={15} />إضافة منشأة</button>}
       />
       {loadError && <ErrorAlert>{loadError}</ErrorAlert>}
-      {is_superuser && (<section className="rounded-2xl border border-indigo-100 bg-indigo-50/60 p-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-[0.16em] text-indigo-700">تنظيم حسابات الوزارة</p><h2 className="mt-1 text-lg font-semibold text-slate-900">اختر دور الموظف بدل إعطائه كل الصلاحيات</h2></div><button type="button" onClick={() => navigate('/ministry-permission-groups')} className="rounded-lg bg-indigo-700 px-3 py-2 text-xs font-semibold text-white">إدارة الأدوار</button></div><div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-5"><RoleCard title="مدير الوزارة" text="إدارة كاملة" /><RoleCard title="الهوية الوطنية" text="إضافة وتعديل المواطنين" /><RoleCard title="الكوادر" text="الأطباء والصيادلة والتراخيص" /><RoleCard title="المدقق" text="قراءة وتدقيق فقط" /><RoleCard title="الإحصائيات" text="تقارير مجمعة" /></div></section>)}
       {actionError && <ErrorAlert>{actionError}</ErrorAlert>}
       {success && <SuccessAlert>{success}</SuccessAlert>}
       {loading && <p className="text-sm text-slate-500">جارٍ تحميل بيانات الحوكمة…</p>}
@@ -362,24 +283,22 @@ export function MinistryGovernancePage() {
                   <input required maxLength={255} value={facilityForm.name} onChange={(event) => setFacilityForm({ ...facilityForm, name: event.target.value })} className="h-11 w-full rounded-xl border border-slate-200 px-3 text-sm" />
                   {facilityFormErrors.name && <span className="mt-1 block text-xs font-medium text-rose-600">{facilityFormErrors.name}</span>}
                 </label>
-                <label className="block"><span className="mb-1.5 block text-sm font-semibold text-slate-700">المحافظة</span><ModernSelect required value={facilityForm.governorate} onChange={(event) => setFacilityForm({ ...facilityForm, governorate: event.target.value, parent_id: '' })} className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"><option value="">اختر المحافظة</option>{governorates.filter((item) => (item.is_active || item.name === facilityForm.governorate) && hasGovernoratePermission(editingFacility ? 'facilities.update' : 'facilities.create', item.name)).map((item) => <option key={item.id} value={item.name}>{item.name}</option>)}</ModernSelect></label>
+                <label className="block"><span className="mb-1.5 block text-sm font-semibold text-slate-700">المحافظة</span><ModernSelect required disabled={Boolean(inheritedGovernorate)} value={inheritedGovernorate || facilityForm.governorate} onChange={(event) => setFacilityForm({ ...facilityForm, governorate: event.target.value, parent_id: '' })} className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"><option value="">اختر المحافظة</option>{governorates.filter((item) => (item.is_active || item.name === facilityForm.governorate || item.name === inheritedGovernorate) && (item.name === inheritedGovernorate || hasGovernoratePermission(editingFacility ? 'facilities.update' : 'facilities.create', item.name))).map((item) => <option key={item.id} value={item.name}>{item.name}</option>)}</ModernSelect>
+                  {inheritedGovernorate && <span className="mt-1 block text-xs text-slate-500">المحافظة محددة تلقائيًا من الجهة الأم.</span>}
+                </label>
                 <label className="block">
                   <span className="mb-1.5 block text-sm font-semibold text-slate-700">نوع المنشأة</span>
                   <ModernSelect value={facilityForm.org_type} onChange={(event) => { const type = facilityTypeRecords.find((item) => item.code === event.target.value); setFacilityForm({ ...facilityForm, org_type: event.target.value, enabled_modules: type ? { ...type.default_modules } : facilityForm.enabled_modules }) }} className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
-                  {facilityTypeRecords.filter((type) => !['directorate', 'district'].includes(type.code)).map((type) => <option key={type.id} value={type.code}>{type.name}</option>)}
+                  {facilityTypeRecords.filter((type) => type.code !== 'hq' || editingFacility?.org_type === 'hq').map((type) => <option key={type.id} value={type.code}>{type.name}</option>)}
                   </ModernSelect>
                 </label>
                 <label className="block sm:col-span-2">
                   <span className="mb-1.5 block text-sm font-semibold text-slate-700">المنشأة الأم</span>
-                  <ModernSelect value={facilityForm.parent_id} onChange={(event) => {
-                    const parent = flatFacilities.find((facility) => String(facility.id) === event.target.value)
-                    setFacilityForm({ ...facilityForm, parent_id: event.target.value, governorate: parent?.governorate || facilityForm.governorate })
-                  }} className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
-                    <option value="">منشأة رئيسية بلا منشأة أم</option>
-                    {flatFacilities.filter((facility) => facility.status === 'active' && (!facility.governorate || !facilityForm.governorate || facility.governorate === facilityForm.governorate) && (!editingFacility || !descendantIds(editingFacility).has(facility.id))).map((facility) => (
-                      <option key={facility.id} value={facility.id}>{facility.name} · {getTypeLabel(facility.org_type)}</option>
-                    ))}
+                  <ModernSelect disabled value={facilityForm.parent_id} className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
+                    <option value="">{editingFacility?.parent_name || 'وزارة الصحة'}</option>
+                    {facilityForm.parent_id && <option value={facilityForm.parent_id}>{formParent?.name || editingFacility?.parent_name || 'الجهة الأم'}</option>}
                   </ModernSelect>
+                  <span className="mt-1 block text-xs text-slate-500">المنشأة الأم محددة حسب موقع الجهة في التسلسل الإداري.</span>
                   {facilityFormErrors.parent_id && <span className="mt-1 block text-xs font-medium text-rose-600">{facilityFormErrors.parent_id}</span>}
                 </label>
               </div>
@@ -412,122 +331,62 @@ export function MinistryGovernancePage() {
         </div>
       )}
 
-      <Panel title="التسلسل الهرمي للمنشآت" description="هيكل المنشآت والوحدات المفعّلة؛ لا تتضمن هذه البيانات سجلات فردية للمرضى.">
-        {facilities.length === 0 && !loading ? (
-          <EmptyState title="لا توجد منشآت متاحة" description="ستظهر هنا سجلات المنشآت المصرح بها." />
-        ) : (
-          <OrganizationHierarchyTree
-            facilities={facilities}
-            onEdit={startEditFacility}
-            onOpenOnboarding={openUserOnboarding}
-            onOpenDetails={(organizationId) => navigate(`/ministry-governance/facilities/${organizationId}`)}
-            onAddChild={startCreateFacility as (parentId: number) => void}
-          />
-        )}
+      <Panel title={query ? 'نتائج البحث' : selectedParent ? selectedParent.name : 'الجهات المرتبطة مباشرة بوزارة الصحة'}
+        description={selectedParent && !query ? 'الجهات التابعة لهذه الجهة مباشرة.' : 'ابدأ بالجهات الرئيسية وافتح أي جهة لعرض الجهات التابعة لها.'}>
+        <nav aria-label="مسار الجهات" className="mb-4 flex flex-wrap items-center gap-2 text-sm">
+          <button type="button" onClick={() => openChildren(null)} className="rounded-lg bg-teal-50 px-3 py-1.5 font-semibold text-teal-800">وزارة الصحة</button>
+          {breadcrumbs.map((node) => <span key={node.id} className="inline-flex items-center gap-2">
+            <ArrowRight size={14} className="rotate-180 text-slate-400" />
+            <button type="button" onClick={() => openChildren(node.id)} className="rounded-lg border border-slate-200 px-3 py-1.5 text-slate-700">{node.name}</button>
+          </span>)}
+        </nav>
+        <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+          <label className="min-w-52 flex-1 text-sm font-semibold">البحث في جميع الجهات
+            <input value={facilitySearch} onChange={(event) => { setFacilitySearch(event.target.value); setFacilityPage(1) }}
+              className="mt-1 h-11 w-full rounded-xl border border-slate-200 px-3 font-normal" placeholder="اسم الجهة أو المحافظة أو النوع" />
+          </label>
+          <span className="text-sm text-slate-500">{filteredFacilities.length.toLocaleString('ar')} جهة</span>
+          {selectedParent && hasGovernoratePermission('facilities.view', selectedParent.governorate) && <button type="button"
+            onClick={() => navigate('/ministry-facilities/' + selectedParent.id)}
+            className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-teal-200 bg-teal-50 px-3 text-sm font-semibold text-teal-800">
+            <Eye size={16} />تفاصيل الجهة الحالية
+          </button>}
+        </div>
+        {query && <p className="mb-3 text-sm text-slate-600">نتائج البحث في جميع الجهات المصرّح بها</p>}
+        <div className="overflow-x-auto rounded-xl border border-slate-200">
+          <DataTable sortableColumns={[0, 1, 2, 3, 4, 5]} sort={facilitySort}
+            onSortChange={(next) => { setFacilitySort(next); setFacilityPage(1) }} className="min-w-[900px] text-sm">
+            <thead><tr><th>الجهة</th><th>النوع</th><th>المحافظة</th><th>الجهة الأم</th><th>الجهات التابعة</th><th>الحالة</th><th>الإجراءات</th></tr></thead>
+            <tbody>{visibleFacilities.map((facility) => <tr key={facility.id}>
+              <td><div className="flex items-center gap-3">
+                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-teal-100 bg-teal-50 text-teal-700"><Building2 size={20} /></span>
+                <button type="button" onClick={() => openChildren(facility.id)} className="text-start font-bold text-slate-800 hover:text-teal-700">{facility.name}</button>
+              </div></td>
+              <td>{getTypeLabel(facility.org_type)}</td><td>{facility.governorate || '—'}</td>
+              <td>{facility.parent_name ?? 'وزارة الصحة'}</td><td>{facility.children.length.toLocaleString('ar')}</td>
+              <td><StatusBadge value={facility.status} /></td>
+              <td><div className="flex items-center gap-2">
+                <TableAction action="regions" label={'عرض الجهات التابعة لـ ' + facility.name} onClick={() => openChildren(facility.id)} />
+                {hasGovernoratePermission('facilities.view', facility.governorate) && <TableAction action="view" label={'تفاصيل ' + facility.name}
+                  onClick={() => navigate('/ministry-facilities/' + facility.id)} />}
+                {hasGovernoratePermission('facilities.update', facility.governorate) && <TableAction action="edit" label={'تعديل ' + facility.name}
+                  onClick={() => startEditFacility(facility)} />}
+                {hasGovernoratePermission('facilities.create', facility.governorate) && <TableAction action="add" label={'إضافة جهة تابعة لـ ' + facility.name}
+                  onClick={() => startCreateFacility(facility.id)} />}
+                <FacilityLifecycleActions facility={facility} onChanged={() => { setSuccess(''); void loadData() }} />
+              </div></td>
+            </tr>)}</tbody>
+          </DataTable>
+        </div>
+        {!filteredFacilities.length && !loading && <EmptyState title="لا توجد جهات" description="لا توجد جهات تابعة ضمن هذا العرض أو نتائج البحث." />}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <span className="text-xs text-slate-500">صفحة {facilityPage.toLocaleString('ar')} من {facilityPageCount.toLocaleString('ar')} · 10 لكل صفحة</span>
+          <div className="flex gap-2"><button type="button" disabled={facilityPage <= 1} onClick={() => setFacilityPage((page) => page - 1)} className="rounded-lg border px-3 py-1.5 text-xs disabled:opacity-40">السابق</button>
+            <button type="button" disabled={facilityPage >= facilityPageCount} onClick={() => setFacilityPage((page) => page + 1)} className="rounded-lg border px-3 py-1.5 text-xs disabled:opacity-40">التالي</button></div>
+        </div>
       </Panel>
-
-      {false && <Panel title="التراخيص المهنية" description="تحقق من الترخيص أو أوقفه أو حدّث تاريخ انتهائه.">
-        {false && licenses.length === 0 && !loading ? (
-          <EmptyState title="لا توجد تراخيص متاحة" description="ستظهر هنا التراخيص المهنية في المنشآت." />
-        ) : (
-          <div className="space-y-3">
-            {licenses.map((license) => (
-              <article key={license.id} className="rounded-xl border border-slate-200 p-4">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <p className="font-semibold text-slate-900">{license.user_name} · {license.specialty}</p>
-                    <p className="mt-1 text-xs text-slate-500">{license.user_email} · {license.organization_name ?? 'لا توجد منشأة'}{license.department_name ? ` · ${license.department_name}` : ''} · الترخيص {license.license_number}</p>
-                    <p className="mt-1 text-xs text-slate-500">جهة الإصدار: {license.issuing_authority}</p>
-                    {license.days_until_expiry <= 30 && <p className={`mt-2 text-xs font-semibold ${license.days_until_expiry < 0 ? 'text-rose-700' : 'text-amber-700'}`}>{license.days_until_expiry < 0 ? `منتهي منذ ${Math.abs(license.days_until_expiry)} يوم` : `ينتهي خلال ${license.days_until_expiry} يوم`}</p>}
-                  </div>
-                  <StatusBadge value={license.status} />
-                </div>
-                <div className="mt-4 flex flex-wrap items-end gap-3">
-                  <label className="block">
-                    <span className="mb-1.5 block text-xs font-semibold text-slate-600">تاريخ الانتهاء</span>
-                    <input type="date" value={licenseDates[license.id] ?? ''} onChange={(event) => setLicenseDates({ ...licenseDates, [license.id]: event.target.value })} className="h-10 rounded-lg border border-slate-200 px-3 text-sm" />
-                  </label>
-                  <PrimaryButton disabled={savingId === license.id || !licenseDates[license.id]} onClick={() => void updateExpiry(license)}>حفظ تاريخ الانتهاء</PrimaryButton>
-                  {!license.is_valid && license.status !== 'expired' && <PrimaryButton disabled={savingId === license.id} onClick={() => void licenseAction(license.id, 'verify')}><BadgeCheck size={15} />تحقق</PrimaryButton>}
-                  {license.status !== 'suspended' && <button type="button" disabled={savingId === license.id} onClick={() => void licenseAction(license.id, 'suspend')} className="min-h-10 rounded-xl border border-rose-200 px-4 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50">إيقاف</button>}
-                  <span className="text-xs text-slate-500">تاريخ الانتهاء الحالي: {formatDate(license.expires_at)}</span>
-                </div>
-              </article>
-            ))}
-          </div>
-        )}
-      </Panel>}
-
-      <Panel title="المنشآت التابعة للوزارة" description="جدول المنشآت مع البحث والتصفح وخيارات الإدارة."><div className="mb-4 flex flex-wrap items-end justify-between gap-3"><label className="text-sm font-semibold">بحث عن منشأة<input value={facilitySearch} onChange={(event) => { setFacilitySearch(event.target.value); setFacilityPage(1) }} className="mt-1 h-10 w-64 rounded-lg border px-3 font-normal" placeholder="اسم المنشأة" /></label><span className="text-sm text-slate-500">إجمالي المنشآت: {filteredFacilities.length}</span></div><div className="overflow-x-auto rounded-xl border border-slate-200"><table className="min-w-[760px] w-full text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-4 py-3 text-right">المنشأة</th><th className="px-4 py-3">النوع</th><th className="px-4 py-3">المنشأة الأم</th><th className="px-4 py-3">الأقسام</th><th className="px-4 py-3">الحالة</th><th className="px-4 py-3">الخيارات</th></tr></thead><tbody>{visibleFacilities.map((facility) => <tr key={facility.id} className="border-t border-slate-100"><td className="px-4 py-3 font-semibold">{facility.name}</td><td className="px-4 py-3 text-center">{getTypeLabel(facility.org_type)}</td><td className="px-4 py-3 text-center">{facility.parent_name ?? 'رئيسية'}</td><td className="px-4 py-3 text-center">{facility.departments.length}</td><td className="px-4 py-3 text-center"><StatusBadge value={facility.status} /></td><td className="px-4 py-3 text-center"><button type="button" onClick={() => navigate(`/ministry-governance/facilities/${facility.id}`)} className="rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white">التفاصيل</button> {hasGovernoratePermission('facilities.update', facility.governorate) && <button type="button" onClick={() => startEditFacility(facility)} className="rounded-lg border px-3 py-1.5 text-xs font-semibold">تعديل</button>}</td></tr>)}</tbody></table></div><div className="mt-4 flex items-center justify-between"><span className="text-xs text-slate-500">صفحة {facilityPage} من {facilityPageCount} · 10 لكل صفحة</span><div className="flex gap-2"><button type="button" disabled={facilityPage <= 1} onClick={() => setFacilityPage((page) => page - 1)} className="rounded-lg border px-3 py-1.5 text-xs disabled:opacity-40">السابق</button><button type="button" disabled={facilityPage >= facilityPageCount} onClick={() => setFacilityPage((page) => page + 1)} className="rounded-lg border px-3 py-1.5 text-xs disabled:opacity-40">التالي</button></div></div></Panel>
-      {statistics && (
-        <Panel title="إحصاءات الخدمات المجمّعة" description="تُحجب الأعداد غير الصفرية الأقل من خمسة لحماية المجموعات الصغيرة. لا تُعرض هنا أي بيانات فردية من السجل الصحي.">
-          <div className="mb-5 grid gap-3 sm:grid-cols-2">
-          <label className="block text-sm font-semibold">تصفية الإحصاءات حسب المحافظة
-            <ModernSelect value={statisticsGovernorate} onChange={(event) => {
-              setStatisticsDistrict('')
-              setStatisticsDistricts([])
-              setDistrictsError('')
-              setDistrictsLoading(false)
-              setStatisticsGovernorate(event.target.value)
-            }} className="mt-2 h-11 w-full rounded-xl border bg-white px-3 font-normal">
-              <option value="">كل المحافظات المصرّح بها</option>
-              {governorates.filter((item) => item.is_active && hasGovernoratePermission('statistics.view', item.name))
-                .sort((a, b) => a.name.localeCompare(b.name, 'ar')).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-            </ModernSelect>
-          </label>
-          <label className="block text-sm font-semibold">المنطقة الصحية
-            <ModernSelect value={statisticsDistrict} disabled={!statisticsGovernorate || districtsLoading || Boolean(districtsError)}
-              onChange={(event) => setStatisticsDistrict(event.target.value)} className="mt-2 h-11 w-full rounded-xl border bg-white px-3 font-normal disabled:bg-slate-50">
-              <option value="">{districtsLoading ? 'جارٍ تحميل المناطق…' : 'كل المناطق الصحية'}</option>
-              {statisticsDistricts.map((district) => <option key={district.id} value={district.id}>{district.name}</option>)}
-            </ModernSelect>
-            {districtsError && <span className="mt-1 block text-xs text-rose-700">{districtsError}</span>}
-          </label>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-            <CountCard label="الزيارات السريرية" count={statistics.encounters} />
-            <CountCard label="طلبات المختبر" count={statistics.lab_orders} />
-            <CountCard label="حالات التنويم" count={statistics.admissions} />
-            {Object.entries(statistics.facilities_by_type).map(([type, count]) => <CountCard key={`facility-${type}`} label={`المنشآت · ${getTypeLabel(type)}`} count={count} />)}
-          </div>
-          <div className="mt-6 overflow-hidden rounded-xl border border-slate-200">
-            <div className="border-b border-slate-200 bg-slate-50 px-4 py-3"><h3 className="font-semibold text-slate-900">المؤشرات الإشغالية حسب المنشأة</h3><p className="mt-1 text-xs text-slate-500">الأعداد الصغيرة محجوبة تلقائياً، ولا تتضمن النتائج أي هوية أو سجل مريض.</p></div>
-            <div className="overflow-x-auto"><table className="min-w-[850px] w-full text-sm"><thead className="bg-white text-xs text-slate-500"><tr><th className="px-4 py-3 text-right">المنشأة</th><th className="px-4 py-3">الزيارات</th><th className="px-4 py-3">طلبات المختبر</th><th className="px-4 py-3">التنويم</th><th className="px-4 py-3">التنويم النشط</th><th className="px-4 py-3">الأسرة</th><th className="px-4 py-3">المشغولة</th><th className="px-4 py-3">الإشغال</th></tr></thead><tbody>
-              {statistics.facility_metrics.map((metric) => <tr key={metric.organization_id} className="border-t border-slate-100 text-center"><td className="px-4 py-3 text-right"><button type="button" onClick={() => navigate(`/ministry-governance/facilities/${metric.organization_id}`)} className="font-semibold text-teal-700 hover:underline">{metric.organization_name}</button><span className="block text-xs text-slate-400">{getTypeLabel(metric.organization_type)}</span></td><MetricCell count={metric.encounters} /><MetricCell count={metric.lab_orders} /><MetricCell count={metric.admissions} /><MetricCell count={metric.active_admissions} /><td className="px-4 py-3">{metric.beds}</td><MetricCell count={metric.occupied_beds} /><td className={`px-4 py-3 font-semibold ${metric.occupancy_rate.suppressed ? 'text-amber-700' : 'text-slate-800'}`}>{metric.occupancy_rate.value}{metric.occupancy_rate.suppressed ? '' : '%'}</td></tr>)}
-              {statistics.facility_metrics.length === 0 && <tr><td colSpan={8} className="px-4 py-8 text-center text-slate-500">لا تتوفر مؤشرات منشآت حالياً.</td></tr>}
-            </tbody></table></div>
-          </div>
-          <div className="mt-5">
-            <h3 className="mb-3 text-sm font-semibold text-slate-800">التشخيصات حسب فئة ICD-10</h3>
-            {Object.keys(statistics.diagnoses_by_icd10_category).length === 0 ? (
-              <p className="text-sm text-slate-500">لا تتوفر أعداد تشخيصات مجمّعة.</p>
-            ) : (
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                {Object.entries(statistics.diagnoses_by_icd10_category).map(([category, count]) => <CountCard key={category} label={category} count={count} />)}
-              </div>
-            )}
-          </div>
-        </Panel>
-      )}
-      
-      <p className="flex items-center gap-2 text-xs text-slate-500"><Building2 size={14} /> تعرض واجهات الوزارة بيانات المنشآت والأعداد المجمّعة فقط.</p>
-
-      {/* User Onboarding Modal */}
-      <UserOnboardingModal
-        isOpen={userOnboardingOpen}
-        onClose={() => setUserOnboardingOpen(false)}
-        defaultOrganizationId={userOnboardingDefaultOrg}
-      />
     </div>
   )
-}
-
-function RoleCard({ title, text }: { title: string; text: string }) {
-  return <div className="rounded-xl border border-white bg-white p-3"><p className="text-sm font-semibold text-slate-900">{title}</p><p className="mt-1 text-xs text-slate-500">{text}</p></div>
-}
-
-function MetricCell({ count }: { count: ProtectedCount }) {
-  return <td className={`px-4 py-3 font-semibold ${count.suppressed ? 'bg-amber-50 text-amber-800' : 'text-slate-700'}`}>{count.value}</td>
 }
 
 function flattenFacilities(nodes: FacilityNode[]): FacilityNode[] {
@@ -536,14 +395,4 @@ function flattenFacilities(nodes: FacilityNode[]): FacilityNode[] {
 
 function descendantIds(node: FacilityNode): Set<number> {
   return new Set([node.id, ...flattenFacilities(node.children).map((child) => child.id)])
-}
-
-function CountCard({ label, count }: { label: string; count: any }) {
-  return (
-    <article className={`rounded-xl border p-4 ${count.suppressed ? 'border-amber-200 bg-amber-50' : 'border-slate-200 bg-slate-50'}`}>
-      <p className="text-xs font-semibold text-slate-500">{label}</p>
-      <p className={`mt-2 text-2xl font-bold ${count.suppressed ? 'text-amber-800' : 'text-slate-900'}`}>{count.value}</p>
-      {count.suppressed && <p className="mt-1 text-[11px] text-amber-800">حُجب العدد لحماية الخصوصية</p>}
-    </article>
-  )
 }

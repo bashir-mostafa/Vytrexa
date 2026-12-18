@@ -12,14 +12,23 @@ load_dotenv(BASE_DIR / '.env')
 SECRET_KEY = environ.Env().str('SECRET_KEY', default='django-insecure-ylk_gdur0&7)dhp&6lb)h^3bvjt5$!ry)#jprr=m(5a*ho7fec')
 
 DEBUG = environ.Env().bool('DEBUG', default=True)
+IS_PRODUCTION = environ.Env().str('DJANGO_ENV', default='development') == 'production'
+if IS_PRODUCTION:
+    SECRET_KEY = environ.Env().str('SECRET_KEY')
+    if len(SECRET_KEY) < 50 or SECRET_KEY.startswith('django-insecure-'):
+        raise ValueError('Production SECRET_KEY must be a strong, unique secret.')
+    DEBUG = False
 
-ALLOWED_HOSTS = ['*']
+ALLOWED_HOSTS = environ.Env().list('ALLOWED_HOSTS') if IS_PRODUCTION else ['*']
+if IS_PRODUCTION and (not ALLOWED_HOSTS or '*' in ALLOWED_HOSTS):
+    raise ValueError('Set explicit ALLOWED_HOSTS for production.')
 
 OLLAMA_URL = environ.Env().str(
     'OLLAMA_URL',
     default='http://localhost:11434/api/generate',
 )
 OLLAMA_MODEL = environ.Env().str('OLLAMA_MODEL', default='llama3.2')
+OLLAMA_TIMEOUT_SECONDS = environ.Env().int('OLLAMA_TIMEOUT_SECONDS', default=180)
 
 
 # Application definition
@@ -82,14 +91,14 @@ WSGI_APPLICATION = 'config.wsgi.application'
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.postgresql',
-        'NAME': 'vytrexa',
+        'NAME': environ.Env().str('DB_NAME', default='vytrexa'),
         'TEST': {
             'NAME': 'test_vytrexa',
         },
-        'USER': 'vytrexa_app',
-        'PASSWORD': 'vytrexa_app_password',
-        'HOST': 'localhost',
-        'PORT': '5432',
+        'USER': environ.Env().str('DB_USER', default='vytrexa_app'),
+        'PASSWORD': environ.Env().str('DB_PASSWORD') if IS_PRODUCTION else environ.Env().str('DB_PASSWORD', default='vytrexa_app_password'),
+        'HOST': environ.Env().str('DB_HOST', default='localhost'),
+        'PORT': environ.Env().str('DB_PORT', default='5432'),
     }
 }
 
@@ -157,3 +166,13 @@ SIMPLE_JWT = {
 CORS_ALLOWED_ORIGINS = [
     origin.strip() for origin in environ.Env().str('CORS_ALLOWED_ORIGINS', default='http://localhost:3000,http://localhost:5173').split(',') if origin.strip()
 ]
+if IS_PRODUCTION:
+    CORS_ALLOWED_ORIGINS = environ.Env().list('CORS_ALLOWED_ORIGINS')
+    CSRF_TRUSTED_ORIGINS = environ.Env().list('CSRF_TRUSTED_ORIGINS')
+    SECURE_SSL_REDIRECT = True
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_HSTS_SECONDS = 31536000
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SECURE_CONTENT_TYPE_NOSNIFF = True
+    X_FRAME_OPTIONS = 'DENY'

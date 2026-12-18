@@ -5,6 +5,7 @@ import { AccessDenied } from '../../components/PermissionGuard'
 import { ErrorAlert, Modal, PageHeader, Panel, PrimaryButton, SecondaryButton, SuccessAlert } from '../../components/OperationalUI'
 import { useAuth } from '../../context/AuthContext'
 import { ScopeSelect } from './ScopeSelect'
+import { RecordLifecycleActions } from '../../components/RecordLifecycleActions'
 
 interface Scope {
   id: number
@@ -22,6 +23,7 @@ const labels: Record<string, string> = {
   'facilities.view': 'عرض المنشآت',
   'facilities.create': 'إضافة منشآت',
   'facilities.update': 'تعديل المنشآت',
+  'facilities.delete': 'حذف المنشآت',
   'statistics.view': 'عرض الإحصاءات',
   'managers.view': 'عرض مديري المنشآت',
   'managers.assign': 'تعيين مدير منشأة',
@@ -39,7 +41,7 @@ const labels: Record<string, string> = {
   'registry.link': 'ربط الهوية بمنشأة',
 }
 const permissionGroups: { title: string; icon: LucideIcon; keys: string[] }[] = [
-  { title: 'المنشآت', icon: Building2, keys: ['facilities.view', 'facilities.create', 'facilities.update'] },
+  { title: 'المنشآت', icon: Building2, keys: ['facilities.view', 'facilities.create', 'facilities.update', 'facilities.delete'] },
   { title: 'مديرو المنشآت', icon: UsersRound, keys: ['managers.view', 'managers.assign', 'managers.revoke'] },
   { title: 'الإحصاءات', icon: BarChart3, keys: ['statistics.view'] },
   { title: 'الكوادر والتراخيص', icon: UsersRound, keys: ['professionals.view', 'licenses.view', 'licenses.create', 'licenses.update', 'licenses.verify', 'licenses.suspend', 'licenses.revoke'] },
@@ -208,7 +210,11 @@ export function MinistryScopePage() {
                   <div><p className="font-semibold">{governorate?.name ?? 'محافظة غير متاحة'} <span className={`ms-1 text-xs ${active ? 'text-emerald-700' : 'text-amber-700'}`}>{active ? 'نشط' : 'معطّل'}</span></p>
                     <p className="mt-1 text-sm text-slate-500">{Object.keys(labels).filter((key) => row.permissions[key]).map((key) => labels[key]).join('، ') || 'دون صلاحيات'}</p>
                     {governorate?.is_active === false && <p className="mt-1 text-xs text-amber-700">المحافظة معطّلة في سجل المحافظات.</p>}
-                  </div><SecondaryButton onClick={() => edit(row)}>تعديل</SecondaryButton>
+                  </div><div className="flex items-center gap-2"><SecondaryButton onClick={() => edit(row)}>تعديل</SecondaryButton>
+                    <RecordLifecycleActions name={governorate?.name ?? 'نطاق المحافظة'} active={row.is_active} canToggle canDelete
+                      onToggle={() => apiClient.patch(`/api/ministry/governorate-scopes/${row.id}/`, { is_active: !row.is_active })}
+                      onDelete={() => apiClient.delete(`/api/ministry/governorate-scopes/${row.id}/`)} onChanged={() => void load()} />
+                  </div>
                 </div>
               })}
               <SecondaryButton onClick={() => edit(undefined, user.id)}>إضافة محافظة</SecondaryButton>

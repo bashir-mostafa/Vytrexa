@@ -13,6 +13,7 @@ SYSTEM_PERMISSION_CODES = (
     'patients.consents.manage',
     'patients.emergency_access',
     'patients.emergency_access.view',
+    'patients.emergency_card.scan',
     'clinical.view',
     'clinical.create',
     'clinical.update',
@@ -27,6 +28,13 @@ SYSTEM_PERMISSION_CODES = (
     'operations.appointments.manage',
     'operations.billing.view',
     'operations.billing.manage',
+    'workforce.view',
+    'workforce.manage',
+    'workforce.approve',
+    'workforce.attend',
+    'supply.view',
+    'supply.manage',
+    'supply.approve',
     'operations.beds.view',
     'operations.beds.manage',
     'users.view',
@@ -55,7 +63,9 @@ PERMISSION_GROUP_PRESETS = {
     'physician': (
         'طبيب وممارس سريري',
         frozenset({
+            'workforce.attend',
             'patients.view',
+            'patients.emergency_card.scan',
             'patients.create',
             'patients.access_requests.view',
             'patients.access_requests.create',
@@ -72,7 +82,9 @@ PERMISSION_GROUP_PRESETS = {
     'nursing': (
         'التمريض والفرز',
         frozenset({
+            'workforce.attend',
             'patients.view',
+            'patients.emergency_card.scan',
             'patients.create',
             'clinical.view',
             'clinical.create',
@@ -84,6 +96,7 @@ PERMISSION_GROUP_PRESETS = {
     'pharmacist': (
         'صيدلي',
         frozenset({
+            'workforce.attend',
             'patients.view',
             'clinical.view',
             'pharmacy.view',
@@ -95,6 +108,7 @@ PERMISSION_GROUP_PRESETS = {
     'lab_specialist': (
         'اختصاصي المختبر',
         frozenset({
+            'workforce.attend',
             'patients.view',
             'clinical.view',
             'lab.view',
@@ -105,6 +119,7 @@ PERMISSION_GROUP_PRESETS = {
     'frontdesk_billing': (
         'الاستقبال والفوترة',
         frozenset({
+            'workforce.attend',
             'patients.view',
             'patients.create',
             'operations.appointments.view',

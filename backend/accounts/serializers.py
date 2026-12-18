@@ -254,8 +254,14 @@ class MeSerializer(serializers.Serializer):
             return {code: True for code in SYSTEM_PERMISSION_CODES}
         if obj.is_ministry_staff:
             from accounts.models import MinistryGovernorateScope
+            from ai_assistant.models import AIModelAccess
             scopes = MinistryGovernorateScope.objects.filter(user=obj, is_active=True, governorate__is_active=True)
             permissions = {'ministry.view': True} if scopes.exists() else {}
+            model_access = AIModelAccess.objects.filter(user=obj).values_list('permissions', flat=True).first() or {}
+            for code, enabled in model_access.items():
+                if enabled is True:
+                    permissions[code] = True
+                    permissions['ministry.view'] = True
             for values in scopes.values_list('permissions', flat=True):
                 for code, enabled in values.items():
                     if enabled is True:
@@ -320,7 +326,7 @@ class PermissionGroupSerializer(serializers.ModelSerializer):
         model = PermissionGroup
         fields = [
             'id', 'organization', 'organization_name', 'name', 'permissions',
-            'is_system', 'deleted_at', 'created_at', 'updated_at'
+            'is_system', 'is_active', 'deleted_at', 'created_at', 'updated_at'
         ]
         read_only_fields = [
             'id', 'is_system', 'deleted_at', 'created_at', 'updated_at'
@@ -331,13 +337,19 @@ class PermissionGroupSerializer(serializers.ModelSerializer):
         actor = getattr(request, 'user', None)
         if not actor or actor.is_superuser or actor.is_ministry_staff:
             return attrs
+        tenant_id = get_current_tenant_id()
         organization = attrs.get('organization', self.instance.organization if self.instance else None)
+        if not tenant_id or (organization and organization.pk != tenant_id):
+            raise serializers.ValidationError('يمكن إدارة مجموعات المنشأة النشطة فقط.')
+        if organization is None:
+            organization = Organization.objects.get(pk=tenant_id)
         actor_membership = Membership.objects.filter(
             user=actor, organization=organization, is_active=True, deleted_at__isnull=True,
         ).first()
         if not actor_membership:
             raise serializers.ValidationError('لا توجد عضوية فعّالة للمستخدم المنفّذ في هذه المنشأة.')
-        permissions = attrs.get('permissions', self.instance.permissions if self.instance else {}) or {}
+        existing_permissions = (self.instance.permissions if self.instance.is_active else self.instance.disabled_permissions) if self.instance else {}
+        permissions = attrs.get('permissions', existing_permissions) or {}
         forbidden = sorted(code for code, enabled in permissions.items() if enabled and not actor_membership.get_effective_permissions().get(code, False))
         if forbidden:
             raise serializers.ValidationError({'permissions': f'لا يمكن إنشاء أو تعديل مجموعة بصلاحيات أعلى منك: {", ".join(forbidden)}.'})

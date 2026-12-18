@@ -4,6 +4,8 @@
 
 From the project root, with Docker running:
 
+Set `PGPASSWORD` in the current environment to the database user's password before running backup or restore. Keep the value out of source control.
+
 ```powershell
 .\scripts\backup-database.ps1
 ```

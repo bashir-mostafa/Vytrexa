@@ -1,4 +1,4 @@
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.models import Count, Prefetch, Q
 from django.db.models.functions import Substr
 from django.utils import timezone
@@ -9,6 +9,7 @@ from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.exceptions import MethodNotAllowed, PermissionDenied, ValidationError
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.views import APIView
 from rest_framework.response import Response
 
 from accounts.models import AuditLog, Membership, MembershipGroup, PermissionGroup, ProfessionalLicense
@@ -16,7 +17,8 @@ from accounts.models import MinistryGovernorateScope, User
 from accounts.governorate_access import SCOPE_PERMISSIONS, allowed_governorates, require_governorate
 from clinical.models import ClinicalOrder, Diagnosis, Encounter
 from core.context import set_current_user_id, set_is_ministry_staff
-from core.models import Department, Organization, FacilityType, Governorate
+from core.models import Department, DepartmentTemplate, Organization, FacilityType, Governorate
+from core.department_templates import assign_department, department_name_key
 from ministry.permissions import IsMinistryStaff
 from ministry.serializers import (
     OrganizationSummarySerializer,
@@ -24,7 +26,7 @@ from ministry.serializers import (
 )
 from core.serializers import OrganizationWriteSerializer
 from core.serializers import FacilityTypeSerializer, GovernorateSerializer
-from operations.models import Bed, BedAdmission
+from operations.models import Bed, BedAdmission, EmergencyVisit, SurgeryBooking, ImagingReport, CareReferral
 
 
 class MinistryViewMixin:
@@ -113,7 +115,7 @@ class FacilityTypeViewSet(MinistryViewMixin, viewsets.ModelViewSet):
 class GovernorateViewSet(MinistryViewMixin, viewsets.ModelViewSet):
     queryset = Governorate.objects.all()
     serializer_class = GovernorateSerializer
-    http_method_names = ['get', 'post', 'patch', 'head', 'options']
+    http_method_names = ['get', 'post', 'patch', 'delete', 'head', 'options']
     require_permission = FacilityTypeViewSet.require_permission
 
     def list(self, request, *args, **kwargs):
@@ -136,6 +138,19 @@ class GovernorateViewSet(MinistryViewMixin, viewsets.ModelViewSet):
     def partial_update(self, request, *args, **kwargs):
         self.require_permission('organizations.manage')
         return super().partial_update(request, *args, **kwargs)
+
+    @transaction.atomic
+    def destroy(self, request, *args, **kwargs):
+        self.require_permission('organizations.manage')
+        instance = self.get_object()
+        with connection.cursor() as cursor:
+            cursor.execute('SELECT 1 FROM public.organization_scope_index WHERE governorate = %s LIMIT 1', [instance.name])
+            used = cursor.fetchone() is not None
+        if used or MinistryGovernorateScope.objects.filter(governorate=instance).exists():
+            raise ValidationError({'detail': 'المحافظة مرتبطة بجهات أو نطاقات صلاحيات. يمكن إلغاء تفعيلها.'})
+        self.audit('DELETE', 'governorate', instance, {'name': instance.name})
+        instance.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     @transaction.atomic
     def perform_create(self, serializer):
@@ -186,10 +201,13 @@ class GovernorateScopeViewSet(MinistryViewMixin, viewsets.ModelViewSet):
         instance = serializer.save()
         self.audit('UPDATE', 'governorate_scope', instance)
 
+    @transaction.atomic
     def perform_destroy(self, instance):
-        instance.is_active = False
-        instance.save(update_fields=['is_active'])
-        self.audit('UPDATE', 'governorate_scope', instance, {'is_active': False})
+        self.audit('DELETE', 'governorate_scope', instance, {
+            'user_id': instance.user_id, 'governorate_id': instance.governorate_id,
+            'permissions': instance.permissions,
+        })
+        instance.delete()
 
 
 class ScopeOptionsViewSet(MinistryViewMixin, viewsets.ViewSet):
@@ -226,7 +244,8 @@ class FacilityViewSet(
 
     def get_queryset(self):
         queryset = Organization.objects.filter(deleted_at__isnull=True)
-        permission = 'facilities.update' if self.action in {'update', 'partial_update'} else 'facilities.view'
+        permission = ('facilities.delete' if self.action == 'destroy' else
+                      'facilities.update' if self.action in {'update', 'partial_update'} else 'facilities.view')
         names = allowed_governorates(self.request.user, permission)
         return queryset if names is None else queryset.filter(governorate__in=names)
 
@@ -334,6 +353,38 @@ class FacilityViewSet(
             {'name': organization.name, 'org_type': organization.org_type},
         )
 
+    @transaction.atomic
+    def partial_update(self, request, *args, **kwargs):
+        if set(request.data) != {'is_active'}:
+            return super().partial_update(request, *args, **kwargs)
+        organization = get_object_or_404(self.get_queryset().select_for_update(), pk=kwargs['pk'])
+        require_governorate(request.user, 'facilities.update', organization.governorate)
+        active = serializers.BooleanField().run_validation(request.data['is_active'])
+        organization.is_active = active
+        organization.save(update_fields=['is_active', 'updated_at'])
+        self.audit('UPDATE', 'organization', organization, {'is_active': active})
+        return Response({'id': organization.pk, 'is_active': active})
+
+    @transaction.atomic
+    def destroy(self, request, *args, **kwargs):
+        organization = get_object_or_404(self.get_queryset().select_for_update(), pk=kwargs['pk'])
+        require_governorate(request.user, 'facilities.delete', organization.governorate)
+        # The scope index also reveals the existence of children outside the
+        # caller's visible scope. Never delete a parent with hidden children.
+        with connection.cursor() as cursor:
+            cursor.execute('SELECT organization_id FROM public.organization_scope_index WHERE parent_id = %s', [organization.pk])
+            child_ids = [row[0] for row in cursor.fetchall()]
+        deleted_ids = set(Organization.objects.filter(
+            pk__in=child_ids, deleted_at__isnull=False,
+        ).values_list('pk', flat=True))
+        if any(child_id not in deleted_ids for child_id in child_ids):
+            raise ValidationError({'detail': 'احذف الجهات التابعة أو انقلها أولًا.'})
+        organization.is_active = False
+        organization.deleted_at = timezone.now()
+        organization.save(update_fields=['is_active', 'deleted_at', 'updated_at'])
+        self.audit('DELETE', 'organization', organization, {'name': organization.name, 'soft_delete': True})
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
     def list(self, request, *args, **kwargs):
         active_memberships = Membership.objects.filter(
             is_active=True,
@@ -395,7 +446,6 @@ class FacilityViewSet(
             Prefetch(
                 'departments',
                 queryset=Department.all_objects.filter(
-                    is_active=True,
                     deleted_at__isnull=True,
                 ).order_by('name', 'id'),
             ),
@@ -422,9 +472,183 @@ class FacilityViewSet(
         ), pk=kwargs['pk'])
         self.audit('READ', 'organization', organization)
         data = self.get_serializer(organization).data
+        children = self.get_queryset().filter(
+            parent_id=organization.pk, deleted_at__isnull=True,
+        ).order_by('name', 'id')
+        data['children'] = [{
+            'id': child.pk,
+            'name': child.name,
+            'org_type': child.org_type,
+            'governorate': child.governorate,
+            'status': 'active' if child.is_active else 'inactive',
+        } for child in children]
+        data['can_view_members'] = request.user.is_superuser
         if not request.user.is_superuser:
             data['memberships'] = []
         return Response(data)
+
+
+class MinistryDepartmentListView(MinistryViewMixin, APIView):
+    """Department directory limited to the caller's facility-view scope."""
+    def get(self, request):
+        names = allowed_governorates(request.user, 'facilities.view')
+        rows = Department.all_objects.filter(
+            deleted_at__isnull=True, organization__deleted_at__isnull=True,
+        ).select_related('organization')
+        if names is not None:
+            rows = rows.filter(organization__governorate__in=names)
+        organization_id = request.query_params.get('organization_id', '')
+        if organization_id:
+            if not organization_id.isdecimal():
+                raise ValidationError({'organization_id': 'معرّف المنشأة غير صالح.'})
+            rows = rows.filter(organization_id=organization_id)
+        template_id = request.query_params.get('template_id', '')
+        if template_id:
+            if not template_id.isdecimal():
+                raise ValidationError({'template_id': 'معرّف القسم غير صالح.'})
+            rows = rows.filter(template_id=template_id)
+        search = request.query_params.get('search', '').strip()
+        if search:
+            rows = rows.filter(Q(name__icontains=search) | Q(code__icontains=search) |
+                               Q(organization__name__icontains=search))
+        ordering = request.query_params.get('ordering', 'name')
+        if ordering.lstrip('-') not in {'name', 'code', 'organization__name', 'is_active'}:
+            ordering = 'name'
+        rows = rows.order_by(ordering, 'id')
+        paginator = PageNumberPagination()
+        paginator.page_size = 20
+        page = paginator.paginate_queryset(rows, request, view=self)
+        return paginator.get_paginated_response([{
+            'id': row.pk, 'name': row.name, 'code': row.code, 'is_active': row.is_active,
+            'organization_id': row.organization_id, 'organization_name': row.organization.name,
+            'governorate': row.organization.governorate,
+        } for row in page])
+
+
+class MinistryDepartmentDetailView(MinistryViewMixin, APIView):
+    @transaction.atomic
+    def patch(self, request, pk):
+        department = get_object_or_404(Department.all_objects.select_for_update(), pk=pk, deleted_at__isnull=True)
+        require_governorate(request.user, 'facilities.update', department.organization.governorate)
+        if set(request.data) != {'is_active'}:
+            raise ValidationError('يمكن تعديل حالة القسم فقط من هذه الصفحة.')
+        department.is_active = serializers.BooleanField().run_validation(request.data['is_active'])
+        department.save(update_fields=['is_active', 'updated_at'])
+        self.audit('UPDATE', 'department', department, {'is_active': department.is_active})
+        return Response({'id': department.pk, 'is_active': department.is_active})
+
+    @transaction.atomic
+    def delete(self, request, pk):
+        department = get_object_or_404(Department.all_objects.select_for_update(), pk=pk, deleted_at__isnull=True)
+        require_governorate(request.user, 'facilities.delete', department.organization.governorate)
+        department.is_active = False
+        department.deleted_at = timezone.now()
+        department.save(update_fields=['is_active', 'deleted_at', 'updated_at'])
+        self.audit('DELETE', 'department', department, {'soft_delete': True})
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class DepartmentTemplateView(MinistryViewMixin, APIView):
+    def get(self, request, pk=None):
+        if pk is not None:
+            raise MethodNotAllowed('GET')
+        names = allowed_governorates(request.user, 'facilities.view')
+        if names == []:
+            raise PermissionDenied('لا تملك صلاحية عرض الأقسام.')
+        assignments = Department.all_objects.filter(deleted_at__isnull=True)
+        if names is not None:
+            assignments = assignments.filter(organization__governorate__in=names)
+        counts = dict(assignments.exclude(template_id=None).values('template_id').annotate(
+            total=Count('id'),
+        ).values_list('template_id', 'total'))
+        can_create = request.user.is_superuser or bool(allowed_governorates(request.user, 'facilities.update'))
+        return Response({
+            'can_create': can_create, 'can_rename': request.user.is_superuser,
+            'results': [{'id': row.pk, 'name': row.name, 'is_active': row.is_active, 'assignment_count': counts.get(row.pk, 0)}
+                        for row in DepartmentTemplate.objects.filter(deleted_at__isnull=True)],
+        })
+
+    def post(self, request, pk=None):
+        if pk is not None:
+            raise MethodNotAllowed('POST')
+        if not request.user.is_superuser and not allowed_governorates(request.user, 'facilities.update'):
+            raise PermissionDenied('لا تملك صلاحية إضافة أسماء الأقسام.')
+        name = ' '.join(str(request.data.get('name', '')).split())
+        key = department_name_key(name)
+        if not name or len(name) > 255 or len(key) > 255:
+            raise ValidationError({'name': 'أدخل اسم قسم صالحًا.'})
+        template, created = DepartmentTemplate.objects.get_or_create(normalized_name=key, defaults={'name': name})
+        if not created:
+            if template.deleted_at is None:
+                raise ValidationError({'name': 'اسم القسم موجود مسبقًا.'})
+            if not request.user.is_superuser:
+                raise PermissionDenied('استعادة الاسم المحذوف متاحة لمدير النظام الأعلى.')
+            template.deleted_at = None
+            template.is_active = True
+            template.save(update_fields=['deleted_at', 'is_active'])
+            self.audit('UPDATE', 'department_template', template, {'restored': True})
+            return Response({'id': template.pk, 'name': template.name})
+        self.audit('CREATE', 'department_template', template, {'name': name})
+        return Response({'id': template.pk, 'name': template.name}, status=201)
+
+    @transaction.atomic
+    def patch(self, request, pk):
+        if not request.user.is_superuser:
+            raise PermissionDenied('تعديل الاسم المشترك متاح لمدير النظام الأعلى.')
+        template = get_object_or_404(DepartmentTemplate.objects.select_for_update(), pk=pk, deleted_at__isnull=True)
+        if set(request.data) == {'is_active'}:
+            template.is_active = serializers.BooleanField().run_validation(request.data['is_active'])
+            template.save(update_fields=['is_active'])
+            self.audit('UPDATE', 'department_template', template, {'is_active': template.is_active})
+            return Response({'id': template.pk, 'name': template.name, 'is_active': template.is_active})
+        name = ' '.join(str(request.data.get('name', '')).split())
+        key = department_name_key(name)
+        if not name or len(name) > 255 or len(key) > 255:
+            raise ValidationError({'name': 'أدخل اسم قسم صالحًا.'})
+        if DepartmentTemplate.objects.exclude(pk=pk).filter(normalized_name=key).exists():
+            raise ValidationError({'name': 'اسم القسم موجود مسبقًا.'})
+        template.name, template.normalized_name = name, key
+        template.save()
+        Department.all_objects.filter(template=template).update(name=name)
+        self.audit('UPDATE', 'department_template', template, {'name': name})
+        return Response({'id': template.pk, 'name': template.name})
+
+    @transaction.atomic
+    def delete(self, request, pk):
+        if not request.user.is_superuser:
+            raise PermissionDenied('حذف الاسم المشترك متاح لمدير النظام الأعلى.')
+        template = get_object_or_404(DepartmentTemplate.objects.select_for_update(), pk=pk, deleted_at__isnull=True)
+        template.is_active = False
+        template.deleted_at = timezone.now()
+        template.save(update_fields=['is_active', 'deleted_at'])
+        self.audit('DELETE', 'department_template', template, {'name': template.name, 'soft_delete': True})
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class DepartmentTemplateAssignView(MinistryViewMixin, APIView):
+    @transaction.atomic
+    def post(self, request, pk):
+        template = get_object_or_404(DepartmentTemplate.objects.select_for_update(), pk=pk, is_active=True, deleted_at__isnull=True)
+        ids = request.data.get('organization_ids')
+        if not isinstance(ids, list) or not ids or len(ids) > 100 or any(
+            not isinstance(value, int) or isinstance(value, bool) or value <= 0 for value in ids
+        ):
+            raise ValidationError({'organization_ids': 'اختر منشأة واحدة على الأقل، حتى ١٠٠ منشأة.'})
+        ids = sorted(set(ids))
+        organizations = list(Organization.objects.select_for_update().filter(
+            pk__in=ids, is_active=True, deleted_at__isnull=True,
+        ).order_by('pk'))
+        if len(organizations) != len(ids):
+            raise PermissionDenied('إحدى المنشآت غير متاحة.')
+        for organization in organizations:
+            require_governorate(request.user, 'facilities.update', organization.governorate)
+        created = 0
+        for organization in organizations:
+            department, is_new = assign_department(organization, template)
+            created += int(is_new)
+            if is_new:
+                self.audit('CREATE', 'department', department, {'organization_id': organization.pk})
+        return Response({'created': created, 'already_assigned': len(organizations) - created})
 
 
 def scoped_licenses(user, permission):
@@ -652,7 +876,185 @@ def statistics_governorate_name(governorate_id, names):
     return governorate.name
 
 
+def statistics_organizations(request):
+    require_governorate_permission = allowed_governorates(request.user, 'statistics.view')
+    if require_governorate_permission == []:
+        raise PermissionDenied('لا تملك صلاحية عرض الإحصاءات.')
+    organization_id = request.query_params.get('organization')
+    governorate_id = request.query_params.get('governorate')
+    district_id = request.query_params.get('district')
+    scoped_organizations = Organization.objects.filter(
+        deleted_at__isnull=True,
+    )
+    names = require_governorate_permission
+    if names is not None:
+        scoped_organizations = scoped_organizations.filter(governorate__in=names)
+    if governorate_id is not None:
+        name = statistics_governorate_name(governorate_id, names)
+        scoped_organizations = scoped_organizations.filter(governorate=name)
+    if district_id is not None:
+        if governorate_id is None or not district_id.isdecimal():
+            raise ValidationError({'district': 'اختر محافظة ومنطقة صحية صالحتين.'})
+        if not scoped_organizations.filter(pk=district_id, org_type='district', is_active=True).exists():
+            raise PermissionDenied('المنطقة غير متاحة ضمن المحافظة المحددة.')
+        ids = descendant_ids(int(district_id), scoped_organizations.values_list('pk', 'parent_id'))
+        scoped_organizations = scoped_organizations.filter(pk__in=ids)
+    if organization_id:
+        if not organization_id.isdecimal():
+            raise ValidationError({'organization': 'معرّف المنشأة غير صالح.'})
+        scoped_organizations = scoped_organizations.filter(pk=organization_id)
+    return scoped_organizations
+
+
 class MinistryStatisticsView(MinistryViewMixin, viewsets.ViewSet):
+    @action(detail=False, methods=['get'])
+    def report(self, request):
+        import csv
+        from django.http import HttpResponse
+        from ministry.insights import dashboard_insights
+
+        insights = dashboard_insights(statistics_organizations(request))
+        data = insights['scorecard']
+        response = HttpResponse(content_type='text/csv; charset=utf-8')
+        response['Content-Disposition'] = 'attachment; filename="ministry-management-report.csv"'
+        response.write('\ufeff')
+        writer = csv.writer(response)
+        def safe_text(value):
+            return "'" + value if value.lstrip().startswith(('=', '+', '-', '@', '\t', '\r', '\n')) else value
+        period = data['period']
+        writer.writerow(['تقرير المؤشرات الرقابية'])
+        writer.writerow(['بداية الفترة الحالية', period['start']])
+        writer.writerow(['نهاية الفترة الحالية غير المشمولة', period['end_exclusive']])
+        writer.writerow(['بداية الفترة السابقة', period['previous_start']])
+        writer.writerow(['المنطقة الزمنية', period['timezone']])
+        for key in ('governorate', 'district', 'organization'):
+            value = request.query_params.get(key)
+            if value:
+                writer.writerow([{'governorate': 'معرّف المحافظة', 'district': 'معرّف المنطقة',
+                                  'organization': 'معرّف المنشأة'}[key], value if value.isdecimal() else ''])
+        writer.writerow(['المؤشر', 'الفترة الحالية', 'الفترة السابقة', 'التغير بالمئة'])
+        for row in data['metrics']:
+            writer.writerow([row['label'],
+                             '' if row['current']['suppressed'] else row['current']['value'],
+                             '' if row['previous']['suppressed'] else row['previous']['value'],
+                             '' if row['change_percent'] is None else row['change_percent']])
+        writer.writerow([])
+        writer.writerow(['تعريف المؤشر', 'طريقة العد'])
+        for row in data['metrics']:
+            writer.writerow([row['label'], row['definition']])
+        writer.writerow([])
+        writer.writerow(['المؤشر', 'بداية الأسبوع', 'عدد السجلات'])
+        for series in data['weekly_trends']:
+            for week in series['weeks']:
+                writer.writerow([series['label'], week['start'],
+                                 '' if week['count']['suppressed'] else week['count']['value']])
+        coverage = data['coverage']
+        writer.writerow(['منشآت سريرية نشطة', coverage['eligible_facilities']])
+        writer.writerow(['منشآت سجلت ٥ مرضى على الأقل', coverage['facilities_with_activity']])
+        writer.writerow(['نسبة النشاط المسجل بالمئة', '' if coverage['percent'] is None else coverage['percent']])
+        writer.writerow(['ملاحظة', 'الخانات الفارغة تشمل القيم المحجوبة أو غير القابلة للمقارنة. النشاط المسجل لا يقيس اكتمال الإبلاغ.'])
+        writer.writerow([])
+        writer.writerow(['المحافظة', 'الزيارات الحالية', 'الزيارات السابقة'])
+        for region in data['regions']:
+            writer.writerow([safe_text(region['name']),
+                             '' if region['current']['suppressed'] else region['current']['value'],
+                             '' if region['previous']['suppressed'] else region['previous']['value']])
+        writer.writerow([])
+        writer.writerow(['متابعة التشغيل وقت إعداد التقرير', 'القيمة'])
+        operations = insights['operations']
+        for key, label in (
+            ('low_stock_batches', 'دفعات منخفضة المخزون'),
+            ('expiring_batches', 'دفعات تنتهي خلال ٣٠ يومًا'),
+            ('expired_batches', 'دفعات منتهية الصلاحية'),
+            ('pending_orders', 'طلبات شراء قيد المتابعة'),
+            ('total_beds', 'إجمالي الأسرة'),
+            ('occupied_beds', 'الأسرة المشغولة'),
+            ('occupancy_rate', 'نسبة إشغال الأسرة بالمئة'),
+            ('maintenance_beds', 'أسرة للصيانة'),
+            ('upcoming_appointments', 'مواعيد خلال ٧ أيام'),
+            ('no_show_appointments', 'عدم حضور خلال ٣٠ يومًا'),
+        ):
+            value = operations[key]
+            if isinstance(value, dict):
+                value = None if value['suppressed'] else value['value']
+            writer.writerow([label, '' if value is None else value])
+        writer.writerow([])
+        writer.writerow(['الأدوية الأكثر صرفًا خلال ٣٠ يومًا', 'الكمية المسجلة'])
+        for drug in insights['drugs']:
+            writer.writerow([safe_text(drug['name']), drug['quantity']])
+        writer.writerow([])
+        writer.writerow(['تنبيهات الرصد خلال ٧ أيام', 'عدد المرضى المسجلين', 'المتوسط الأسبوعي السابق', 'نوع الإشارة'])
+        for disease in insights['diseases']:
+            if disease['signal'] in ('review', 'new_activity'):
+                writer.writerow([disease['code'], disease['current'],
+                                 '' if disease['baseline_weekly'] is None else disease['baseline_weekly'],
+                                 'ارتفاع للمراجعة' if disease['signal'] == 'review' else 'ظهور حديث للمراجعة'])
+        writer.writerow(['تنبيه', 'الإشارات للمراجعة البشرية ولا تؤكد حدوث وباء.'])
+        self.audit('READ', 'ministry_management_report')
+        return response
+
+    @action(detail=False, methods=['get'])
+    def insights(self, request):
+        from ministry.insights import dashboard_insights
+        data = dashboard_insights(statistics_organizations(request))
+        self.audit('READ', 'ministry_dashboard_insights')
+        return Response(data)
+
+    @action(detail=False, methods=['post'], url_path='ai-summary')
+    def ai_summary(self, request):
+        import json
+        from urllib.error import URLError
+        from urllib.request import Request, urlopen
+        from django.conf import settings
+        from ai_assistant.model_service import active_model
+        from ministry.insights import dashboard_insights
+        data = dashboard_insights(statistics_organizations(request))
+        aggregate = {
+            'period': data['scorecard']['period'],
+            'metrics': data['scorecard']['metrics'],
+            'coverage': data['scorecard']['coverage'],
+            'operations': data['operations'],
+            'surveillance_signals': [row for row in data['diseases'] if row['signal'] in ('review', 'new_activity')],
+        }
+        prompt = (
+            'لخص المؤشرات الصحية المجمعة التالية بالعربية لأغراض التخطيط الإداري. '
+            'لا تستنتج بيانات محجوبة ولا تقدم تشخيصاً أو توصيات علاجية. '
+            'ميز بين تغير التسجيل وتغير الحاجة الصحية، واقترح نقاط متابعة إدارية قابلة للتحقق. '
+            'اذكر أن إشارات الرصد تحتاج مراجعة بشرية وحدود البيانات بوضوح.\n' + json.dumps(aggregate, ensure_ascii=False)
+        )
+        payload = json.dumps({'model': active_model(), 'prompt': prompt, 'stream': False}).encode('utf-8')
+        req = Request(settings.OLLAMA_URL, data=payload, headers={'Content-Type': 'application/json'}, method='POST')
+        try:
+            with urlopen(req, timeout=settings.OLLAMA_TIMEOUT_SECONDS) as response:
+                result = json.loads(response.read().decode('utf-8'))
+            if not isinstance(result, dict):
+                raise ValueError('Invalid response')
+            summary = result.get('response')
+            if not isinstance(summary, str) or not summary.strip():
+                raise ValueError('Empty response')
+        except (URLError, OSError, TimeoutError, ValueError, UnicodeDecodeError):
+            return Response({'detail': 'خدمة التحليل غير متاحة حالياً.'}, status=503)
+        self.audit('AI_SUMMARY', 'ministry_aggregated_statistics')
+        return Response({'summary': summary.strip(), 'disclaimer': 'ملخص إداري آلي يحتاج مراجعة بشرية.'})
+
+    @action(detail=False, methods=['get'])
+    def export(self, request):
+        import csv
+        from django.http import HttpResponse
+        data = self.list(request).data
+        response = HttpResponse(content_type='text/csv; charset=utf-8')
+        response['Content-Disposition'] = 'attachment; filename="health-statistics.csv"'
+        response.write('\ufeff')
+        writer = csv.writer(response)
+        writer.writerow(['المنشأة', 'الزيارات', 'المختبر', 'التنويم', 'الأسرة', 'المشغولة'])
+        for row in data['facility_metrics']:
+            name = row['organization_name']
+            if name.startswith(('=', '+', '-', '@', '\t', '\r')):
+                name = "'" + name
+            writer.writerow([name, row['encounters']['value'], row['lab_orders']['value'],
+                             row['admissions']['value'], row['beds'], row['occupied_beds']['value']])
+        return response
+
     @action(detail=False, methods=['get'], url_path='districts')
     def districts(self, request):
         names = allowed_governorates(request.user, 'statistics.view')
@@ -665,35 +1067,15 @@ class MinistryStatisticsView(MinistryViewMixin, viewsets.ViewSet):
         return Response(list(districts))
 
     def list(self, request):
-        require_governorate_permission = allowed_governorates(request.user, 'statistics.view')
-        if require_governorate_permission == []:
-            raise PermissionDenied('لا تملك صلاحية عرض الإحصاءات.')
+        scoped_organizations = statistics_organizations(request)
+        names = allowed_governorates(request.user, 'statistics.view')
         organization_id = request.query_params.get('organization')
         governorate_id = request.query_params.get('governorate')
         district_id = request.query_params.get('district')
-        scoped_organizations = Organization.objects.filter(
-            deleted_at__isnull=True,
-        )
-        names = require_governorate_permission
-        if names is not None:
-            scoped_organizations = scoped_organizations.filter(governorate__in=names)
-        if governorate_id is not None:
-            name = statistics_governorate_name(governorate_id, names)
-            scoped_organizations = scoped_organizations.filter(governorate=name)
-        if district_id is not None:
-            if governorate_id is None or not district_id.isdecimal():
-                raise ValidationError({'district': 'اختر محافظة ومنطقة صحية صالحتين.'})
-            if not scoped_organizations.filter(pk=district_id, org_type='district', is_active=True).exists():
-                raise PermissionDenied('المنطقة غير متاحة ضمن المحافظة المحددة.')
-            ids = descendant_ids(int(district_id), scoped_organizations.values_list('pk', 'parent_id'))
-            scoped_organizations = scoped_organizations.filter(pk__in=ids)
-        if organization_id:
-            if not organization_id.isdecimal():
-                raise ValidationError({'organization': 'معرّف المنشأة غير صالح.'})
-            scoped_organizations = scoped_organizations.filter(pk=organization_id)
         facility_counts = scoped_organizations.values('org_type').annotate(count=Count('pk'))
         facilities_by_type = {
-            entry['org_type']: protected_count(entry['count'])
+            # Facility counts describe the administrative registry, without patient records.
+            entry['org_type']: {'value': entry['count'], 'suppressed': False}
             for entry in facility_counts
         }
 
@@ -730,6 +1112,13 @@ class MinistryStatisticsView(MinistryViewMixin, viewsets.ViewSet):
                 admission_queryset.count()
             ),
         }
+        permitted_ids = scoped_organizations.values('pk')
+        counts.update({
+            'emergency_visits': protected_count(EmergencyVisit.all_objects.filter(organization_id__in=permitted_ids).count()),
+            'surgeries': protected_count(SurgeryBooking.all_objects.filter(organization_id__in=permitted_ids, status='completed').count()),
+            'imaging_reports': protected_count(ImagingReport.all_objects.filter(organization_id__in=permitted_ids, status='final').count()),
+            'referrals': protected_count(CareReferral.all_objects.filter(organization_id__in=permitted_ids).count()),
+        })
         organization_rows = scoped_organizations.annotate(
             encounter_count=Count('encounters', filter=Q(encounters__deleted_at__isnull=True), distinct=True),
             lab_order_count=Count('clinicalorders', filter=Q(clinicalorders__order_type='lab', clinicalorders__deleted_at__isnull=True), distinct=True),
@@ -762,13 +1151,23 @@ class MinistryStatisticsView(MinistryViewMixin, viewsets.ViewSet):
                 },
             })
         self.audit('READ', 'ministry_aggregated_statistics')
+        alerts = [{
+            'organization_id': row['organization_id'], 'organization_name': row['organization_name'],
+            'type': 'high_occupancy', 'occupancy_rate': row['occupancy_rate']['value'],
+        } for row in facility_metrics if not row['occupancy_rate']['suppressed']
+            and row['occupancy_rate']['value'] >= 85]
         return Response({
             'facilities_by_type': facilities_by_type,
             'encounters': counts['encounters'],
             'diagnoses_by_icd10_category': diagnoses_by_category,
             'lab_orders': counts['lab_orders'],
             'admissions': counts['admissions'],
+            'emergency_visits': counts['emergency_visits'],
+            'surgeries': counts['surgeries'],
+            'imaging_reports': counts['imaging_reports'],
+            'referrals': counts['referrals'],
             'facility_metrics': facility_metrics,
+            'alerts': alerts,
         })
 
 

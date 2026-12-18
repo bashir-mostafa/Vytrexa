@@ -1,0 +1,233 @@
+[
+  {
+    "key": "superadmin",
+    "username": "demo_superadmin",
+    "email": "superadmin.demo@vytrexa.example",
+    "password": "DemoSuperAdmin!2026",
+    "name": "أبو المدير الأعلى",
+    "role": "المدير الأعلى",
+    "kind": "super",
+    "facility": "بوابة الوزارة",
+    "scenario": "كل صلاحيات النظام"
+  },
+  {
+    "key": "ministry",
+    "username": "demo_ministry",
+    "email": "ministry.demo@vytrexa.example",
+    "password": "DemoMinistry!2026",
+    "name": "ليلى الحوكمة",
+    "role": "إدارة الوزارة",
+    "kind": "super",
+    "facility": "بوابة الوزارة",
+    "scenario": "إدارة الوزارة والحوكمة الوطنية"
+  },
+  {
+    "key": "ministry.north",
+    "username": "demo_ministry_north",
+    "email": "ministry.north.demo@vytrexa.example",
+    "password": "DemoMinistryNorth!2026",
+    "name": "سارة موظفة الوزارة",
+    "role": "إدارة محافظات",
+    "kind": "ministry",
+    "facility": "بوابة الوزارة",
+    "scenario": "المنشآت في الحسكة ودمشق"
+  },
+  {
+    "key": "ministry.central",
+    "username": "demo_ministry_central",
+    "email": "ministry.central.demo@vytrexa.example",
+    "password": "DemoMinistryCentral!2026",
+    "name": "أحمد موظف الوزارة",
+    "role": "إدارة منشآت",
+    "kind": "ministry",
+    "facility": "بوابة الوزارة",
+    "scenario": "المنشآت في حمص"
+  },
+  {
+    "key": "ministry.stats",
+    "username": "demo_ministry_stats",
+    "email": "ministry.stats.demo@vytrexa.example",
+    "password": "DemoMinistryStats!2026",
+    "name": "ريم محللة الإحصاءات",
+    "role": "إحصاءات الوزارة",
+    "kind": "ministry",
+    "facility": "بوابة الوزارة",
+    "scenario": "الإحصاءات المجمعة"
+  },
+  {
+    "key": "ministry.audit",
+    "username": "demo_ministry_audit",
+    "email": "ministry.audit.demo@vytrexa.example",
+    "password": "DemoMinistryAudit!2026",
+    "name": "هالة مدققة الوزارة",
+    "role": "التدقيق الرقابي",
+    "kind": "ministry",
+    "facility": "بوابة الوزارة",
+    "scenario": "مراجعة التدقيق الرقابي"
+  },
+  {
+    "key": "ministry.registry",
+    "username": "demo_ministry_registry",
+    "email": "ministry.registry.demo@vytrexa.example",
+    "password": "DemoMinistryRegistry!2026",
+    "name": "هند موظفة الهوية",
+    "role": "الهوية الوطنية",
+    "kind": "ministry",
+    "facility": "بوابة الوزارة",
+    "scenario": "إدارة سجل الهوية الصحية"
+  },
+  {
+    "key": "ministry.licenses",
+    "username": "demo_ministry_licenses",
+    "email": "ministry.licenses.demo@vytrexa.example",
+    "password": "DemoMinistryLicenses!2026",
+    "name": "رامي مسؤول التراخيص",
+    "role": "الكوادر والتراخيص",
+    "kind": "ministry",
+    "facility": "بوابة الوزارة",
+    "scenario": "إدارة التراخيص المهنية"
+  },
+  {
+    "key": "admin",
+    "username": "demo_admin",
+    "email": "admin.demo@vytrexa.example",
+    "password": "DemoAdmin!2026",
+    "name": "سامي مدير المنشأة",
+    "role": "إدارة المنشأة",
+    "kind": "facility",
+    "facility": "مستشفى فيتريكسا التجريبي",
+    "scenario": "إدارة الموظفين والصلاحيات"
+  },
+  {
+    "key": "doctor",
+    "username": "demo_doctor",
+    "email": "doctor.demo@vytrexa.example",
+    "password": "DemoDoctor!2026",
+    "name": "مريم الطبيبة",
+    "role": "الطبيب",
+    "kind": "facility",
+    "facility": "مستشفى فيتريكسا التجريبي",
+    "scenario": "الزيارات والتشخيص وملخص الزيارة"
+  },
+  {
+    "key": "nurse",
+    "username": "demo_nurse",
+    "email": "nurse.demo@vytrexa.example",
+    "password": "DemoNurse!2026",
+    "name": "نور التمريض",
+    "role": "التمريض والفرز",
+    "kind": "facility",
+    "facility": "مستشفى فيتريكسا التجريبي",
+    "scenario": "الفرز ومتابعة الزيارات"
+  },
+  {
+    "key": "pharmacist",
+    "username": "demo_pharmacist",
+    "email": "pharmacist.demo@vytrexa.example",
+    "password": "DemoPharm!2026",
+    "name": "عمر الصيدلي",
+    "role": "الصيدلة",
+    "kind": "facility",
+    "facility": "صيدلية المستشفى",
+    "scenario": "صرف الأدوية وإدارة المخزون"
+  },
+  {
+    "key": "lab",
+    "username": "demo_lab",
+    "email": "lab.demo@vytrexa.example",
+    "password": "DemoLab!2026",
+    "name": "هند اختصاصية المختبر",
+    "role": "المختبر",
+    "kind": "facility",
+    "facility": "مختبر المستشفى",
+    "scenario": "طلبات ونتائج المختبر"
+  },
+  {
+    "key": "frontdesk",
+    "username": "demo_frontdesk",
+    "email": "frontdesk.demo@vytrexa.example",
+    "password": "DemoDesk!2026",
+    "name": "رنا الاستقبال",
+    "role": "الاستقبال والفوترة",
+    "kind": "facility",
+    "facility": "مستشفى فيتريكسا التجريبي",
+    "scenario": "المواعيد والفواتير"
+  },
+  {
+    "key": "workforce",
+    "username": "demo_workforce",
+    "email": "workforce.demo@vytrexa.example",
+    "password": "DemoWorkforce!2026",
+    "name": "هدى الموارد البشرية",
+    "role": "الموارد البشرية",
+    "kind": "facility",
+    "facility": "مستشفى فيتريكسا التجريبي",
+    "scenario": "الدوام وإدارة الكوادر"
+  },
+  {
+    "key": "supply",
+    "username": "demo_supply",
+    "email": "supply.demo@vytrexa.example",
+    "password": "DemoSupply!2026",
+    "name": "علي مسؤول الإمداد",
+    "role": "سلاسل الإمداد",
+    "kind": "facility",
+    "facility": "مستشفى فيتريكسا التجريبي",
+    "scenario": "التوريد والمخزون"
+  },
+  {
+    "key": "inpatient",
+    "username": "demo_inpatient",
+    "email": "inpatient.demo@vytrexa.example",
+    "password": "DemoInpatient!2026",
+    "name": "ريم مسؤولة التنويم",
+    "role": "التنويم والأسرة",
+    "kind": "facility",
+    "facility": "مستشفى فيتريكسا التجريبي",
+    "scenario": "الأسرة والإدخال"
+  },
+  {
+    "key": "imaging",
+    "username": "demo_imaging",
+    "email": "imaging.demo@vytrexa.example",
+    "password": "DemoImaging!2026",
+    "name": "فادي اختصاصي الأشعة",
+    "role": "التصوير الطبي",
+    "kind": "facility",
+    "facility": "مستشفى فيتريكسا التجريبي",
+    "scenario": "طلبات وتقارير التصوير"
+  },
+  {
+    "key": "care",
+    "username": "demo_care",
+    "email": "care.demo@vytrexa.example",
+    "password": "DemoCare!2026",
+    "name": "لمى منسقة الرعاية",
+    "role": "تنسيق الرعاية",
+    "kind": "facility",
+    "facility": "مستشفى فيتريكسا التجريبي",
+    "scenario": "متابعة خدمات الرعاية"
+  },
+  {
+    "key": "insurance",
+    "username": "demo_insurance",
+    "email": "insurance.demo@vytrexa.example",
+    "password": "DemoInsurance!2026",
+    "name": "زياد مسؤول التأمين",
+    "role": "التأمين والفوترة",
+    "kind": "facility",
+    "facility": "مستشفى فيتريكسا التجريبي",
+    "scenario": "المطالبات والفواتير"
+  },
+  {
+    "key": "patient",
+    "username": "demo_patient",
+    "email": "patient.demo@vytrexa.example",
+    "password": "DemoPatient!2026",
+    "name": "آية حساب المريض",
+    "role": "بوابة المريض",
+    "kind": "patient",
+    "facility": "بوابة المريض",
+    "scenario": "الموافقات وطلبات الوصول"
+  }
+]

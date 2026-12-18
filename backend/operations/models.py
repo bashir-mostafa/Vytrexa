@@ -631,3 +631,8 @@ class InpatientNote(TenantModel):
     class Meta:
         db_table = 'inpatient_note'
         ordering = ['-created_at']
+
+
+from operations.workforce_models import StaffShift, StaffLeave, ShiftHandover
+from operations.supply_models import Supplier, SupplyWarehouse, SupplyItem, SupplyBalance, PurchaseOrder, PurchaseLine, SupplyMovement
+from operations.care_models import EmergencyVisit, SurgeryRoom, SurgeryBooking, ImagingReport, CareReferral

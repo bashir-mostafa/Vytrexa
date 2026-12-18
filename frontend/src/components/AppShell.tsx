@@ -1,21 +1,31 @@
 import {
   Activity,
+  BarChart3,
   Bell,
+  BrainCircuit,
+  Building2,
   ChevronDown,
-  ChevronLeft,
   HeartPulse,
+  Layers3,
+  Map,
   LogOut,
   Menu,
+  Network,
   Settings,
   ShieldCheck,
+  Stethoscope,
+  Wallet,
+  UsersRound,
   X,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import type { LucideIcon } from 'lucide-react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { navigationItems, isNavigationItemAvailable, groupNavigationItems, type NavigationGroup } from '../config/navigation'
 import { useAuth } from '../context/AuthContext'
 import { OrganizationSwitcher } from './OrganizationSwitcher'
 import { RoleGuide } from './RoleGuide'
+import { RouteBreadcrumbs } from './RouteBreadcrumbs'
 import { roleLabel as translateRoleLabel } from '../utils/labels'
 import { usePatientNotifications } from '../hooks/usePatientNotifications'
 
@@ -29,14 +39,10 @@ export function AppShell() {
   )
   const navigationGroups = groupNavigationItems(visibleItems.filter((item) => auth.is_ministry_staff ? item.ministryOnly : !item.ministryOnly))
   const permissionsCount = Object.values(auth.permissions).filter(Boolean).length
-  const simpleTitles: Record<string, string> = {
-    reports: 'التقارير والإحصائيات', patients: 'المرضى', clinical: 'الزيارات السريرية', operations: 'المواعيد والعمليات', diagnostics: 'المختبر', pharmacy: 'الصيدلية', staff: 'المستخدمون والموظفون', audit: 'سجل التدقيق',
-  }
+  const homePath = auth.is_ministry_staff ? '/' : auth.is_patient_portal && !auth.active_organization_id ? '/patient-portal' : '/dashboard'
   const activeRoleLabel = auth.is_ministry_staff
     ? 'موظف وزارة'
     : auth.roles[0] ? translateRoleLabel(auth.roles[0]) : (permissionsCount > 0 ? 'عضو منشأة' : 'وصول محدود')
-
-  const portalContext = auth.is_ministry_staff && !auth.active_organization_id ? 'السياق الوطني للوزارة' : auth.activeOrganization ? `السياق: ${auth.activeOrganization.name}` : auth.is_patient_portal ? 'حساب المريض' : 'السياق التشغيلي'
 
   useEffect(() => {
     setMobileMenuOpen(false)
@@ -60,7 +66,7 @@ export function AppShell() {
       >
         <div className="flex h-[4.5rem] items-center justify-between border-b border-slate-100 px-5">
           <NavLink
-            to={auth.is_patient_portal && !auth.active_organization_id ? '/patient-portal' : '/dashboard'}
+            to={homePath}
             className="flex items-center gap-3"
             onClick={() => setMobileMenuOpen(false)}
           >
@@ -85,7 +91,8 @@ export function AppShell() {
         <div className="px-4 pt-6">
           <p className="px-3 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">مساحة العمل</p>
           <NavLink
-            to={auth.is_patient_portal && !auth.active_organization_id ? '/patient-portal' : '/dashboard'}
+            to={homePath}
+            end
             onClick={() => setMobileMenuOpen(false)}
             className={({ isActive }) =>
               `mt-2 flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold transition ${
@@ -104,11 +111,10 @@ export function AppShell() {
           <p className="px-3 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">{auth.is_ministry_staff ? 'بوابة الوزارة' : 'أقسام المنشأة'}</p>
           <div className="mt-3 space-y-2">
             {navigationGroups.map((group, index) => <SidebarGroup
-              key={`${group.id}:${location.pathname}`}
+              key={group.id}
               group={group}
               pathname={location.pathname}
               first={index === 0}
-              titles={simpleTitles}
               onNavigate={() => setMobileMenuOpen(false)}
             />)}
             {visibleItems.length === 0 && !auth.is_patient_portal && (
@@ -147,22 +153,18 @@ export function AppShell() {
           </div>
         </nav>
 
-        <div className="border-t border-slate-100 p-4">
-          <div className="rounded-xl bg-slate-50 p-3">
-            <div className="flex items-center gap-2">
-              <span className="h-2 w-2 rounded-full bg-emerald-500" />
-              <span className="text-xs font-semibold text-slate-700">جلسة آمنة</span>
-            </div>
-            <p className="mt-1 text-[11px] leading-4 text-slate-500">
-              مساحة العمل مقيّدة بالمنشأة المحددة.
-            </p>
+        <div className="border-t border-slate-100 px-4 pb-4">
+          <RoleGuide auth={auth} />
+          <div className="mt-3 flex items-center gap-2 px-2">
+            <span className="h-2 w-2 rounded-full bg-emerald-500" />
+            <span className="text-xs font-semibold text-slate-700">جلسة آمنة</span>
           </div>
         </div>
       </aside>
 
       <div className="min-h-screen min-w-0 lg:ps-[17rem]">
-        <header className="sticky top-0 z-20 flex min-h-[4.5rem] min-w-0 items-center justify-between gap-2 border-b border-slate-200/80 bg-white/90 px-3 backdrop-blur-md sm:gap-3 sm:px-7">
-          <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
+        <header className="sticky top-0 z-20 flex h-14 min-w-0 items-center justify-between gap-2 border-b border-slate-200/80 bg-white/95 px-3 backdrop-blur-md sm:px-6">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
@@ -171,25 +173,22 @@ export function AppShell() {
             >
               <Menu size={20} />
             </button>
-            <div className="min-w-0 flex-1 sm:flex-none">
-              <OrganizationSwitcher />
-              <div className="hidden lg:block"><RoleGuide auth={auth} /></div>
+            <div className="min-w-0 w-full max-w-[16rem]">
+              <OrganizationSwitcher compact />
             </div>
-            <span className="hidden rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-600 lg:inline-flex">{portalContext}</span>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+          <div className="flex shrink-0 items-center gap-2">
             <div className="hidden text-end sm:block">
               <p className="max-w-40 truncate text-sm font-semibold text-slate-800">{auth.user?.full_name}</p>
-              <p className="text-[11px] text-slate-500">{auth.is_ministry_staff ? 'حساب بوابة الوزارة' : activeRoleLabel}</p>
             </div>
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-200 text-sm font-bold text-slate-700" aria-hidden="true">
+            <div title={auth.is_ministry_staff ? 'حساب بوابة الوزارة' : activeRoleLabel} className="flex h-8 w-8 items-center justify-center rounded-full bg-teal-50 text-sm font-bold text-teal-800" aria-hidden="true">
               {auth.user?.full_name?.slice(0, 1).toUpperCase() ?? 'م'}
             </div>
             <button
               type="button"
               onClick={auth.logout}
-              className="rounded-xl border border-slate-200 p-2.5 text-slate-500 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
+              className="rounded-lg border border-slate-200 p-1.5 text-slate-500 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
               title="تسجيل الخروج"
               aria-label="تسجيل الخروج"
             >
@@ -198,6 +197,7 @@ export function AppShell() {
           </div>
         </header>
 
+        <RouteBreadcrumbs />
         <main className="mx-auto w-full min-w-0 max-w-[1500px] px-4 py-7 sm:px-7 sm:py-9 lg:px-10">
           <Outlet />
         </main>
@@ -206,24 +206,43 @@ export function AppShell() {
   )
 }
 
-function SidebarGroup({ group, pathname, first, titles, onNavigate }: {
+const groupIcons: Record<string, LucideIcon> = {
+  'ministry-overview': BarChart3,
+  'ministry-geography': Map,
+  'ministry-facility-management': Building2,
+  'ministry-workforce': Stethoscope,
+  'ministry-access': UsersRound,
+  'ministry-compliance': ShieldCheck,
+  'ministry-ai': BrainCircuit,
+  care: Activity,
+  diagnosis: Stethoscope,
+  operations: Wallet,
+  administration: Layers3,
+  other: Network,
+}
+
+function SidebarGroup({ group, pathname, first, onNavigate }: {
   group: NavigationGroup
   pathname: string
   first: boolean
-  titles: Record<string, string>
   onNavigate: () => void
 }) {
   const containsActive = group.items.some((item) => pathname === item.path || pathname.startsWith(item.path + '/'))
   const anyActive = navigationItems.some((item) => pathname === item.path || pathname.startsWith(item.path + '/'))
   const [open, setOpen] = useState(containsActive || (first && !anyActive))
+  const Icon = groupIcons[group.id] ?? Network
+  useEffect(() => {
+    if (containsActive) setOpen(true)
+  }, [containsActive, pathname])
   const contentId = `sidebar-group-${group.id}`
-  return <section className="rounded-xl border border-slate-100 bg-slate-50/60">
+  return <section className={`rounded-xl border ${containsActive ? 'border-teal-100 bg-teal-50/40' : 'border-transparent'}`}>
     <button type="button" aria-expanded={open} aria-controls={contentId} onClick={() => setOpen(!open)}
-      className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-right text-xs font-bold text-slate-600 hover:bg-slate-100">
-      <span>{group.title}</span>
+      className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-start text-sm font-bold hover:bg-slate-100 ${containsActive ? 'text-teal-800' : 'text-slate-600'}`}>
+      <Icon size={18} className="shrink-0" aria-hidden="true" />
+      <span className="flex-1">{group.title}</span>
       <ChevronDown size={15} className={`transition-transform ${open ? '' : '-rotate-90'}`} aria-hidden="true" />
     </button>
-    <div id={contentId} hidden={!open} className="space-y-0.5 px-1.5 pb-1.5">
+    <div id={contentId} hidden={!open} className="ms-5 me-2 space-y-0.5 border-s border-slate-200 ps-2 pb-2">
       {group.items.map((item) => {
         const Icon = item.icon
         return <NavLink key={item.id} to={item.path} onClick={onNavigate}
@@ -231,8 +250,7 @@ function SidebarGroup({ group, pathname, first, titles, onNavigate }: {
             isActive ? 'bg-teal-50 font-semibold text-teal-800' : 'font-medium text-slate-600 hover:bg-white hover:text-slate-900'
           }`}>
           <Icon size={17} className="shrink-0" aria-hidden="true" />
-          <span className="min-w-0 flex-1">{titles[item.id] ?? item.title}</span>
-          <ChevronLeft className="shrink-0 rotate-180 text-slate-300" size={13} aria-hidden="true" />
+          <span className="min-w-0 flex-1">{item.title}</span>
         </NavLink>
       })}
     </div>

@@ -18,6 +18,7 @@ import {
   OrganizationFormModal,
 } from '../../components/OperationalUI'
 import { PermissionGroupsManager } from '../../components/PermissionGroupsManager'
+import { RecordLifecycleActions } from '../../components/RecordLifecycleActions'
 import { useAuth } from '../../context/AuthContext'
 import { useFacilityTypes } from '../../hooks/useFacilityTypes'
 import type { OrganizationInfo, UserProfile } from '../../types/auth'
@@ -657,6 +658,9 @@ export function StaffPage() {
                   <div className="flex items-center gap-2">
                     <StatusBadge value={department.is_active ? 'active' : 'inactive'} />
                     <button type="button" onClick={() => startDepartmentEdit(department)} className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"><Pencil size={13} />تعديل</button>
+                    <RecordLifecycleActions name={department.name} active={department.is_active} canToggle canDelete
+                      onToggle={() => apiClient.patch(`/api/core/departments/${department.id}/`, { is_active: !department.is_active })}
+                      onDelete={() => apiClient.delete(`/api/core/departments/${department.id}/`)} onChanged={() => void loadData()} />
                   </div>
                 </article>
               ))}

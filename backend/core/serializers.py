@@ -165,3 +165,36 @@ class DepartmentWriteSerializer(serializers.ModelSerializer):
         if not organization.is_active or organization.deleted_at is not None:
             raise serializers.ValidationError('The organization must be active.')
         return organization
+
+    def validate(self, attrs):
+        from core.department_templates import department_name_key
+        from core.models import Department, DepartmentTemplate
+        organization = attrs.get('organization', getattr(self.instance, 'organization', None))
+        name = attrs.get('name', getattr(self.instance, 'name', ''))
+        template = DepartmentTemplate.objects.filter(normalized_name=department_name_key(name), is_active=True, deleted_at__isnull=True).first()
+        if organization and template:
+            existing = Department.all_objects.filter(
+                organization=organization, template=template, deleted_at__isnull=True,
+            )
+            if self.instance:
+                existing = existing.exclude(pk=self.instance.pk)
+            if existing.exists():
+                raise serializers.ValidationError({'name': 'هذا القسم مرتبط بالمنشأة مسبقًا.'})
+        return attrs
+
+    def create(self, validated_data):
+        from core.department_templates import department_name_key
+        from core.models import DepartmentTemplate
+        validated_data['template'] = DepartmentTemplate.objects.filter(
+            normalized_name=department_name_key(validated_data['name']), is_active=True, deleted_at__isnull=True,
+        ).first()
+        return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        from core.department_templates import department_name_key
+        from core.models import DepartmentTemplate
+        if 'name' in validated_data and validated_data['name'] != instance.name:
+            validated_data['template'] = DepartmentTemplate.objects.filter(
+                normalized_name=department_name_key(validated_data['name']), is_active=True, deleted_at__isnull=True,
+            ).first()
+        return super().update(instance, validated_data)

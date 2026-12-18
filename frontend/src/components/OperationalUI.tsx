@@ -1,6 +1,7 @@
 import { ArrowLeft, X } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
+import { showSuccessToast } from './toastStore'
 
 export function PageHeader({
   eyebrow,
@@ -192,11 +193,18 @@ export function ErrorAlert({ children }: { children: ReactNode }) {
 }
 
 export function SuccessAlert({ children }: { children: ReactNode }) {
-  return (
-    <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm leading-6 text-emerald-800">
-      {children}
-    </div>
-  )
+  const previous = useRef<ReactNode>(null)
+  useEffect(() => {
+    if (!children) {
+      previous.current = null
+      return
+    }
+    if (children && previous.current !== children) {
+      previous.current = children
+      showSuccessToast(children)
+    }
+  }, [children])
+  return null
 }
 
 export function LoadingState({ label = 'جارٍ تحميل السجلات الآمنة…' }: { label?: string }) {

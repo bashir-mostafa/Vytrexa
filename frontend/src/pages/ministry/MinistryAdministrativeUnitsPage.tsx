@@ -1,8 +1,12 @@
 import { ModernSelect } from '../../components/ModernSelect'
 import { useEffect, useState, type FormEvent } from 'react'
-import { ArrowRight, Pencil, Plus, Search } from 'lucide-react'
+import { ArrowRight, Building2, MapPin, Plus, Search } from 'lucide-react'
 import { apiClient } from '../../api/client'
-import { ErrorAlert, Modal, PageHeader, Panel, PrimaryButton, SecondaryButton, SuccessAlert } from '../../components/OperationalUI'
+import { ErrorAlert, Modal, PageHeader, Panel, PrimaryButton, SecondaryButton, StatusBadge, SuccessAlert } from '../../components/OperationalUI'
+import { DataTable, type TableSort } from '../../components/DataTable'
+import { TableAction } from '../../components/TableAction'
+import { FacilityLifecycleActions } from '../../components/FacilityLifecycleActions'
+import { sortTableRows } from '../../utils/tableSort'
 import { useFacilityTypes } from '../../hooks/useFacilityTypes'
 
 interface Unit {
@@ -31,6 +35,7 @@ export function MinistryAdministrativeUnitsPage() {
   const [selectedDirectorate, setSelectedDirectorate] = useState<number | null>(null)
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
+  const [sort, setSort] = useState<TableSort | null>(null)
   const pageSize = 10
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<Unit | null>(null)
@@ -71,7 +76,7 @@ export function MinistryAdministrativeUnitsPage() {
     setError('')
     try {
       const payload = {
-        ...form, name: form.name.trim(), parent_id: form.parent_id ? Number(form.parent_id) : null,
+        ...form, governorate: inheritedGovernorate || form.governorate, name: form.name.trim(), parent_id: form.parent_id ? Number(form.parent_id) : null,
         enabled_modules: editing && editing.org_type === form.org_type
           ? editing.enabled_modules : { ...type.default_modules },
       }
@@ -105,7 +110,9 @@ export function MinistryAdministrativeUnitsPage() {
   })
   const pageCount = Math.max(1, Math.ceil(visible.length / pageSize))
   const currentPage = Math.min(page, pageCount)
-  const pagedUnits = visible.slice((currentPage - 1) * pageSize, currentPage * pageSize)
+  const parentName = (unit: Unit) => units.find((parent) => parent.id === unit.parent_id)?.name ?? '—'
+  const sortedUnits = sortTableRows(visible, sort, (unit) => [unit.name, unit.governorate, parentName(unit), unit.status])
+  const pagedUnits = sortedUnits.slice((currentPage - 1) * pageSize, currentPage * pageSize)
 
   function changeSection(next: 'directorates' | 'districts') {
     setSection(next)
@@ -113,11 +120,13 @@ export function MinistryAdministrativeUnitsPage() {
     setSearch('')
     setFilter('')
     setPage(1)
+    setSort(null)
   }
   const parents = units.filter((unit) => unit.status === 'active' && unit.id !== editing?.id &&
     (!editing || !belongsToDirectorate(unit, editing.id)) &&
     (form.org_type === 'district' ? ['directorate', 'district'].includes(unit.org_type) : unit.org_type === 'hq') &&
     (!unit.governorate || !form.governorate || unit.governorate === form.governorate))
+  const inheritedGovernorate = units.find((unit) => String(unit.id) === form.parent_id)?.governorate || ''
 
   return <div dir="rtl" className="space-y-5">
     <PageHeader eyebrow="الهيكل الإداري" title="المديريات والمناطق الصحية"
@@ -146,15 +155,27 @@ export function MinistryAdministrativeUnitsPage() {
       </label>}
       </div>
       {directorate && <h3 className="mb-2 font-semibold">المناطق التابعة للمديرية</h3>}
-      <div className="divide-y divide-slate-100">{pagedUnits.map((unit) => <div key={unit.id} className="flex flex-wrap items-center justify-between gap-3 py-4">
-        <div><p className="font-semibold">{unit.name}</p><p className="mt-1 text-sm text-slate-500">
-          {unit.org_type === 'directorate' ? 'مديرية صحة' : 'منطقة صحية'} · {unit.governorate || 'محافظة غير محددة'}
-          {unit.parent_id ? ' · تتبع ' + (units.find((parent) => parent.id === unit.parent_id)?.name ?? 'جهة إدارية') : ''}
-        </p></div><div className="flex gap-2">
-          {unit.org_type === 'directorate' && <PrimaryButton onClick={() => { setSelectedDirectorate(unit.id); setSearch(''); setFilter(''); setPage(1) }}>عرض المناطق</PrimaryButton>}
-          <SecondaryButton onClick={() => edit(unit)}><Pencil size={15} />تعديل</SecondaryButton>
-        </div>
-      </div>)}</div>
+      <div className="overflow-x-auto rounded-2xl">
+        <DataTable sortableColumns={[0, 1, 2, 3]} sort={sort} onSortChange={(next) => { setSort(next); setPage(1) }}
+          className="min-w-[700px] text-sm">
+          <thead><tr><th>الجهة الإدارية</th><th>المحافظة</th><th>الجهة الأم</th><th>الحالة</th><th>الإجراءات</th></tr></thead>
+          <tbody>{pagedUnits.map((unit) => <tr key={unit.id}>
+            <td><div className="flex items-center gap-3">
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-teal-100 bg-teal-50 text-teal-700">
+                {unit.org_type === 'directorate' ? <Building2 size={20} /> : <MapPin size={20} />}</span>
+              <div><p className="font-bold text-slate-800">{unit.name}</p><p className="mt-1 text-xs text-slate-500">{unit.org_type === 'directorate' ? 'مديرية صحة' : 'منطقة صحية'}</p></div>
+            </div></td>
+            <td className="text-slate-600">{unit.governorate || '—'}</td>
+            <td className="text-slate-600">{parentName(unit)}</td>
+            <td><StatusBadge value={unit.status} /></td>
+            <td><div className="flex items-center gap-2">
+              {unit.org_type === 'directorate' && <TableAction action="regions" onClick={() => { setSelectedDirectorate(unit.id); setSearch(''); setFilter(''); setPage(1); setSort(null) }} />}
+              <TableAction action="edit" label={`تعديل ${unit.name}`} onClick={() => edit(unit)} />
+              <FacilityLifecycleActions facility={unit} onChanged={() => { setSelectedDirectorate(null); void load() }} />
+            </div></td>
+          </tr>)}</tbody>
+        </DataTable>
+      </div>
       {visible.length === 0 && <p className="py-6 text-center text-sm text-slate-500">لا توجد جهات إدارية ضمن هذا الاختيار.</p>}
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 text-sm">
         <span className="text-slate-500">الصفحة {currentPage.toLocaleString('ar')} من {pageCount.toLocaleString('ar')} · {visible.length.toLocaleString('ar')} نتيجة</span>
@@ -175,12 +196,16 @@ export function MinistryAdministrativeUnitsPage() {
         {editing && editing.org_type !== form.org_type && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">عند تغيير النوع ستُطبّق مكوّنات النوع الجديد الافتراضية. حدد الجهة الأم المناسبة قبل الحفظ.</p>}
         <label className="block text-sm font-semibold">اسم الجهة<input required maxLength={255} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="مثل مديرية صحة دمشق" className="mt-2 h-11 w-full rounded-xl border px-3" /></label>
         <label className="block text-sm font-semibold">المحافظة
-          <ModernSelect required value={form.governorate} onChange={(event) => setForm({ ...form, governorate: event.target.value, parent_id: '' })} className="mt-2 h-11 w-full rounded-xl border bg-white px-3">
+          <ModernSelect required disabled={Boolean(inheritedGovernorate)} value={inheritedGovernorate || form.governorate} onChange={(event) => setForm({ ...form, governorate: event.target.value, parent_id: '' })} className="mt-2 h-11 w-full rounded-xl border bg-white px-3">
             <option value="">اختر المحافظة</option>{governorates.filter((item) => item.is_active || item.name === form.governorate).map((item) => <option key={item.id}>{item.name}</option>)}
           </ModernSelect>
+          {inheritedGovernorate && <span className="mt-1 block text-xs text-slate-500">المحافظة محددة تلقائيًا من الجهة الأم.</span>}
         </label>
         <label className="block text-sm font-semibold">الجهة الأم
-          <ModernSelect required={form.org_type === 'district'} value={form.parent_id} onChange={(event) => setForm({ ...form, parent_id: event.target.value })} className="mt-2 h-11 w-full rounded-xl border bg-white px-3">
+          <ModernSelect required={form.org_type === 'district'} value={form.parent_id} onChange={(event) => {
+            const parent = units.find((unit) => String(unit.id) === event.target.value)
+            setForm({ ...form, parent_id: event.target.value, governorate: parent?.governorate || form.governorate })
+          }} className="mt-2 h-11 w-full rounded-xl border bg-white px-3">
             <option value="">{form.org_type === 'district' ? 'اختر المديرية أو المنطقة الأم' : 'المقر الرئيسي أو دون جهة أم'}</option>
             {parents.map((parent) => <option key={parent.id} value={parent.id}>{parent.name}</option>)}
           </ModernSelect>

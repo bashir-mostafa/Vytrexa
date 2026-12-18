@@ -2,11 +2,12 @@ import { ModernSelect } from '../../components/ModernSelect'
 import { useEffect, useState } from 'react'
 import { useFacilityTypeLabel } from '../../hooks/useFacilityTypeLabel'
 import type { FormEvent } from 'react'
-import { Loader2, Plus, Search, Settings2, Users } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpDown, Loader2, Plus, Search, Users } from 'lucide-react'
 import { apiClient, getApiErrorMessage } from '../../api/client'
 import { useAuth } from '../../context/AuthContext'
 import type { OrganizationInfo } from '../../types/auth'
 import { AccountMembershipEditor } from './AccountMembershipEditor'
+import { TableAction } from '../../components/TableAction'
 
 interface UserAccount {
   id: number
@@ -89,7 +90,7 @@ export function AccountsManagementPage() {
   const [roleFilter, setRoleFilter] = useState<RoleFilter>('all')
   const [orgFilter, setOrgFilter] = useState('')
   const [deptFilter, setDeptFilter] = useState('')
-  const [sortKey, setSortKey] = useState<'full_name' | 'email' | 'created_at' | 'is_active'>('full_name')
+  const [sortKey, setSortKey] = useState<'full_name' | 'email' | 'username' | 'national_id' | 'created_at' | 'is_active'>('full_name')
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc')
   const [departments, setDepartments] = useState<DepartmentOption[]>([])
   const [organizations, setOrganizations] = useState<OrganizationInfo[]>([])
@@ -201,6 +202,7 @@ export function AccountsManagementPage() {
   })
 
   function toggleSort(key: typeof sortKey) {
+    setPage(1)
     if (key === sortKey) {
       setSortDirection((current) => (current === 'asc' ? 'desc' : 'asc'))
       return
@@ -426,13 +428,12 @@ export function AccountsManagementPage() {
           </div>
         )}
         <div className="overflow-x-auto">
-          <table className="min-w-[980px] w-full text-sm">
+          <table className="data-table min-w-[980px] w-full text-sm">
             <thead className="bg-slate-50 text-xs text-slate-500">
               <tr>
                 <Th label="الاسم الكامل" onClick={() => toggleSort('full_name')} active={sortKey === 'full_name'} direction={sortDirection} />
-                <Th label="البريد الإلكتروني" onClick={() => toggleSort('email')} active={sortKey === 'email'} direction={sortDirection} />
-                <th className="px-4 py-3 text-start font-semibold">اسم المستخدم</th>
-                <th className="px-4 py-3 text-start font-semibold">الرقم الوطني</th>
+                <Th label="اسم المستخدم" onClick={() => toggleSort('username')} active={sortKey === 'username'} direction={sortDirection} />
+                <Th label="الرقم الوطني" onClick={() => toggleSort('national_id')} active={sortKey === 'national_id'} direction={sortDirection} />
                 <th className="px-4 py-3 text-start font-semibold">الدور</th>
                 <Th label="الحالة" onClick={() => toggleSort('is_active')} active={sortKey === 'is_active'} direction={sortDirection} />
                 <th className="px-4 py-3 text-start font-semibold">المنشأة / القسم</th>
@@ -443,13 +444,13 @@ export function AccountsManagementPage() {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={9} className="px-4 py-10 text-center text-slate-500">
+                  <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
                     <Loader2 className="mx-auto mb-2 animate-spin" /> جارٍ تحميل الحسابات…
                   </td>
                 </tr>
               ) : visibleUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="px-4 py-10 text-center text-slate-500">
+                  <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
                     لا توجد حسابات مطابقة لمعايير البحث/التصفية الحالية.
                   </td>
                 </tr>
@@ -457,9 +458,9 @@ export function AccountsManagementPage() {
                 const role = roleBadge(account)
                 return (
                   <tr key={account.id} className="border-t border-slate-100 hover:bg-slate-50/70">
-                    <td className="px-4 py-3 font-semibold text-slate-800">{account.full_name}</td>
-                    <td className="px-4 py-3 text-slate-600" dir="ltr">{account.email}</td>
-                    <td className="px-4 py-3 text-slate-600" dir="ltr">{account.username}</td>
+                    <td className="px-4 py-3"><p className="font-semibold text-slate-800">{account.full_name}</p>
+                      <p className="mt-1 text-xs text-slate-500"><bdi dir="ltr">{account.email}</bdi></p></td>
+                    <td className="px-4 py-3 text-slate-600"><bdi dir="ltr">{account.username}</bdi></td>
                     <td className="px-4 py-3 text-slate-600">{account.national_id || '—'}</td>
                     <td className="px-4 py-3">
                       <span className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 ${role.className}`}>{role.label}</span>
@@ -476,21 +477,10 @@ export function AccountsManagementPage() {
                     <td className="px-4 py-3 text-slate-500">{new Date(account.created_at).toLocaleDateString('ar-EG')}</td>
                     <td className="px-4 py-3">
                       <div className="flex flex-wrap gap-1.5">
-                        {!account.deleted_at && <button type="button" onClick={() => setEditingAccount(account)} className="inline-flex items-center gap-1 rounded-lg bg-teal-50 px-2.5 py-1.5 text-xs font-semibold text-teal-700 hover:bg-teal-100"><Settings2 size={12} /> العضوية والصلاحيات</button>}
-                        <button
-                          type="button"
-                          onClick={() => setPendingAction({ userId: account.id, username: account.username, kind: account.is_active ? 'deactivate' : 'activate' })}
-                          className="rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-200"
-                        >
-                          {account.is_active ? 'إلغاء تفعيل' : 'تفعيل'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setPendingAction({ userId: account.id, username: account.username, kind: 'soft-delete' })}
-                          className="rounded-lg bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"
-                        >
-                          حذف ناعم
-                        </button>
+                        {!account.deleted_at && <TableAction action="permissions" onClick={() => setEditingAccount(account)} />}
+                        <TableAction action={account.is_active ? 'deactivate' : 'activate'}
+                          onClick={() => setPendingAction({ userId: account.id, username: account.username, kind: account.is_active ? 'deactivate' : 'activate' })} />
+                        <TableAction action="delete" label="حذف ناعم" onClick={() => setPendingAction({ userId: account.id, username: account.username, kind: 'soft-delete' })} />
                       </div>
                     </td>
                   </tr>
@@ -601,10 +591,11 @@ export function AccountsManagementPage() {
 }
 
 function Th({ label, onClick, active, direction }: { label: string; onClick: () => void; active: boolean; direction: 'asc' | 'desc' }) {
+  const Icon = active ? (direction === 'asc' ? ArrowUp : ArrowDown) : ArrowUpDown
   return (
-    <th className="px-4 py-3 text-start font-semibold">
-      <button type="button" onClick={onClick} className="inline-flex items-center gap-1 hover:text-teal-700" aria-label={`فرز حسب ${label}`}>
-        {label} {active ? <span aria-hidden="true">{direction === 'asc' ? '↑' : '↓'}</span> : null}
+    <th className="px-4 py-3 text-start font-semibold" aria-sort={active ? (direction === 'asc' ? 'ascending' : 'descending') : 'none'}>
+      <button type="button" onClick={onClick} className={`data-table-sort ${active ? 'is-active' : ''}`} aria-label={`فرز حسب ${label}`}>
+        {label} <Icon size={14} aria-hidden="true" />
       </button>
     </th>
   )

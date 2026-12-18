@@ -1,7 +1,10 @@
 import { useState, useCallback, useEffect } from 'react'
-import { Plus, Pencil } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { apiClient, getApiErrorMessage } from '../api/client'
-import { Modal, PrimaryButton, ErrorAlert, SuccessAlert, LoadingState, Panel } from './OperationalUI'
+import { Modal, PrimaryButton, ErrorAlert, SuccessAlert, LoadingState, Panel, StatusBadge } from './OperationalUI'
+import { TableAction } from './TableAction'
+import { RecordLifecycleActions } from './RecordLifecycleActions'
+import { useAuth } from '../context/AuthContext'
 import { permissionLabels } from '../utils/labels'
 
 interface PermissionGroup {
@@ -10,9 +13,12 @@ interface PermissionGroup {
   permissions: Record<string, boolean>
   organization_name: string | null
   is_system: boolean
+  is_active: boolean
 }
 
 export function PermissionGroupsManager({ mode: _mode }: { mode: 'ministry' | 'facility' }) {
+  const { hasPermission } = useAuth()
+  const canManage = hasPermission('permissions.manage')
   const [groups, setGroups] = useState<PermissionGroup[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -63,9 +69,9 @@ export function PermissionGroupsManager({ mode: _mode }: { mode: 'ministry' | 'f
 
   return (
     <Panel title="إدارة مجموعات الصلاحيات" description="تحكم في الأدوار والصلاحيات المتاحة.">
-      <div className="mb-4">
+      {canManage && <div className="mb-4">
         <PrimaryButton onClick={() => { setEditingGroup(null); setForm({ name: '', permissions: {} }); setIsModalOpen(true); }}><Plus size={16} className="ml-1" />إنشاء دور جديد</PrimaryButton>
-      </div>
+      </div>}
       {error && <ErrorAlert>{error}</ErrorAlert>}
       {success && <SuccessAlert>{success}</SuccessAlert>}
       {loading ? <LoadingState label="جارٍ التحميل..." /> : (
@@ -76,7 +82,15 @@ export function PermissionGroupsManager({ mode: _mode }: { mode: 'ministry' | 'f
                 <p className="font-semibold">{group.name}</p>
                 <p className="text-xs text-slate-500">{group.organization_name || 'عام (وزارة)'}</p>
               </div>
-              <PrimaryButton onClick={() => { setEditingGroup(group); setForm({ name: group.name, permissions: group.permissions }); setIsModalOpen(true); }}><Pencil size={16} /></PrimaryButton>
+              <div className="flex items-center gap-2">
+                <StatusBadge value={group.is_active ? 'active' : 'inactive'} />
+                {canManage && !group.is_system && <>
+                  {group.is_active && <TableAction action="edit" label={`تعديل ${group.name}`} onClick={() => { setEditingGroup(group); setForm({ name: group.name, permissions: group.permissions }); setIsModalOpen(true) }} />}
+                  <RecordLifecycleActions name={group.name} active={group.is_active} canToggle canDelete
+                    onToggle={() => apiClient.patch(`/api/auth/permission-groups/${group.id}/`, { is_active: !group.is_active })}
+                    onDelete={() => apiClient.delete(`/api/auth/permission-groups/${group.id}/`)} onChanged={() => void loadGroups()} />
+                </>}
+              </div>
             </div>
           ))}
         </div>

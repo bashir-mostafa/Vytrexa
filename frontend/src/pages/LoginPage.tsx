@@ -1,5 +1,5 @@
 import { ArrowRight, HeartPulse, ShieldCheck } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { getApiErrorMessage } from '../api/client'
 import { useAuth } from '../context/AuthContext'
@@ -15,98 +15,18 @@ interface DemoAccount {
   role: string
   facility: string
   scenario: string
+  kind: string
 }
 
-const demoAccounts: DemoAccount[] = [
-  {
-    name: 'سارة موظفة الوزارة',
-    role: 'وزارة · صلاحيات مخصصة',
-    facility: 'بوابة الوزارة',
-    email: 'ministry.north.demo@vytrexa.example',
-    password: 'DemoMinistryNorth!2026',
-    scenario: 'يمكن تحديد محافظاتها وصلاحياتها من حساب المدير الأعلى.',
-  },
-  {
-    name: 'أحمد موظف الوزارة',
-    role: 'وزارة · صلاحيات مخصصة',
-    facility: 'بوابة الوزارة',
-    email: 'ministry.central.demo@vytrexa.example',
-    password: 'DemoMinistryCentral!2026',
-    scenario: 'يمكن تحديد محافظاته وصلاحياته من حساب المدير الأعلى.',
-  },
-  {
-    name: 'ريم موظفة الإحصاءات',
-    role: 'وزارة · صلاحيات مخصصة',
-    facility: 'بوابة الوزارة',
-    email: 'ministry.stats.demo@vytrexa.example',
-    password: 'DemoMinistryStats!2026',
-    scenario: 'يمكن منحها صلاحية الإحصاءات لمحافظات محددة.',
-  },
-  {
-    name: 'ليلى الحوكمة',
-    role: 'مسؤول وزارة',
-    facility: 'بوابة الوزارة · دون عضوية منشأة',
-    email: 'ministry.demo@vytrexa.example',
-    password: 'DemoMinistry!2026',
-    scenario: 'شجرة المنشآت والتراخيص والإحصاءات المجمّعة.',
-  },
-  {
-    name: 'أبو Admin',
-    role: 'سوبر أدمن',
-    facility: 'نظام الإدارة المركزية',
-    email: 'superadmin.demo@vytrexa.example',
-    password: 'DemoSuperAdmin!2026',
-    scenario: 'صلاحيات كاملة على جميع المنشآت والأقسام والوحدات والمستخدمين.',
-  },
-  {
-    name: 'سامي مدير المنشأة',
-    role: 'مسؤول المنشأة',
-    facility: 'مستشفى فيتريكسا التجريبي',
-    email: 'admin.demo@vytrexa.example',
-    password: 'DemoAdmin!2026',
-    scenario: 'الموظفون والصلاحيات والوحدات وسجلات التدقيق.',
-  },
-  {
-    name: 'مريم الطبيبة',
-    role: 'طبيب وممارس سريري',
-    facility: 'مستشفى فيتريكسا التجريبي',
-    email: 'doctor.demo@vytrexa.example',
-    password: 'DemoDoctor!2026',
-    scenario: 'ملف سريري وICD-10 وLOINC وملخص Ollama الإرشادي.',
-  },
-  {
-    name: 'نور التمريض',
-    role: 'التمريض والفرز',
-    facility: 'مستشفى فيتريكسا التجريبي',
-    email: 'nurse.demo@vytrexa.example',
-    password: 'DemoNurse!2026',
-    scenario: 'الفرز ومتابعة المواعيد والزيارات الجارية.',
-  },
-  {
-    name: 'عمر الصيدلي',
-    role: 'صيدلي',
-    facility: 'صيدلية المستشفى التجريبية',
-    email: 'pharmacist.demo@vytrexa.example',
-    password: 'DemoPharm!2026',
-    scenario: 'مخزون الأدوية والصلاحية وصرف الوصفات.',
-  },
-  {
-    name: 'هند اختصاصية المختبر',
-    role: 'اختصاصي المختبر',
-    facility: 'مختبر التشخيص التجريبي',
-    email: 'lab.demo@vytrexa.example',
-    password: 'DemoLab!2026',
-    scenario: 'طلبات المختبر ونتائج LOINC والتحقق منها.',
-  },
-  {
-    name: 'رنا الاستقبال والفوترة',
-    role: 'الاستقبال والفوترة',
-    facility: 'مستشفى فيتريكسا التجريبي',
-    email: 'frontdesk.demo@vytrexa.example',
-    password: 'DemoDesk!2026',
-    scenario: 'طابور المواعيد والفواتير وحالات الدفع.',
-  },
-]
+const showDemoAccounts = import.meta.env.DEV
+  || import.meta.env.VITE_ENABLE_DEMO_ACCOUNTS === 'true'
+const demoCategories = [
+  { value: 'all', label: 'الكل' },
+  { value: 'super', label: 'الإدارة العليا' },
+  { value: 'ministry', label: 'الوزارة' },
+  { value: 'facility', label: 'المنشآت' },
+  { value: 'patient', label: 'المريض' },
+] as const
 
 export function LoginPage() {
   const auth = useAuth()
@@ -118,13 +38,24 @@ export function LoginPage() {
   const [error, setError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [selectedDemoEmail, setSelectedDemoEmail] = useState('')
+  const [demoCategory, setDemoCategory] = useState<(typeof demoCategories)[number]['value']>('all')
+  const [demoSearch, setDemoSearch] = useState('')
+  const [demoAccounts, setDemoAccounts] = useState<DemoAccount[]>([])
+  useEffect(() => {
+    if (showDemoAccounts) {
+      void import('../data/demoAccounts.json').then((catalog) => setDemoAccounts(catalog.default))
+    }
+  }, [])
   const from = (location.state as LoginLocationState | null)?.from ?? '/dashboard'
-  const showDemoAccounts = import.meta.env.DEV
-    || import.meta.env.VITE_ENABLE_DEMO_ACCOUNTS === 'true'
+  const visibleDemoAccounts = demoAccounts.filter((account) => {
+    const query = demoSearch.trim().toLowerCase()
+    return (demoCategory === 'all' || account.kind === demoCategory)
+      && (!query || [account.name, account.role, account.email, account.facility].some((value) => value.toLowerCase().includes(query)))
+  })
 
   if (isLoading) return null
   const noFacilityMinistryMembership =
-    auth.is_ministry_staff && (auth.user?.memberships.length ?? 0) === 0
+    auth.is_ministry_staff && (!auth.active_organization_id || (auth.user?.memberships.length ?? 0) === 0)
   if (isAuthenticated) {
     return <Navigate to={noFacilityMinistryMembership || (auth.is_patient_portal && !auth.active_organization_id) ? '/' : from} replace />
   }
@@ -136,7 +67,7 @@ export function LoginPage() {
     try {
       const signedInAuth = await login({ email: email.trim(), password })
       const ministryWithoutFacilityMembership =
-        signedInAuth.is_ministry_staff && (signedInAuth.user?.memberships.length ?? 0) === 0
+        signedInAuth.is_ministry_staff && (!signedInAuth.active_organization_id || (signedInAuth.user?.memberships.length ?? 0) === 0)
       navigate(
         ministryWithoutFacilityMembership || (signedInAuth.is_patient_portal && !signedInAuth.active_organization_id) ? '/' : from,
         { replace: true },
@@ -260,8 +191,21 @@ export function LoginPage() {
                 <p className="mt-2 text-xs leading-5 text-teal-900/80">
                   بيانات اصطناعية للعرض فقط. اضغط على الحساب لملء بيانات الدخول، ثم اختر «تسجيل الدخول».
                 </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {demoCategories.map((category) => (
+                    <button key={category.value} type="button" aria-pressed={demoCategory === category.value}
+                      onClick={() => setDemoCategory(category.value)}
+                      className={`rounded-full border px-3 py-1 text-xs ${demoCategory === category.value ? 'border-teal-700 bg-teal-700 text-white' : 'border-teal-200 bg-white text-teal-900'}`}>
+                      {category.label}
+                    </button>
+                  ))}
+                </div>
+                <input value={demoSearch} onChange={(event) => setDemoSearch(event.target.value)}
+                  aria-label="البحث في حسابات الاختبار" placeholder="ابحث بالاسم أو الدور أو البريد"
+                  className="mt-3 h-10 w-full rounded-xl border border-teal-200 bg-white px-3 text-sm" />
+                <p className="mt-2 text-xs text-teal-900/70">{visibleDemoAccounts.length} حساب</p>
                 <div className="mt-3 max-h-80 space-y-2 overflow-y-auto pe-1">
-                  {demoAccounts.map((account) => (
+                  {visibleDemoAccounts.map((account) => (
                     <button
                       key={account.email}
                       type="button"

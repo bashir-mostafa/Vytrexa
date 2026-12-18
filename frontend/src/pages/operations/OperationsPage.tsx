@@ -1,7 +1,9 @@
+import { DataTable } from '../../components/DataTable'
+import { TableAction } from '../../components/TableAction'
 import { ModernSelect } from '../../components/ModernSelect'
 import { Link } from 'react-router-dom'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { Ban, BedDouble, CalendarDays, CircleDollarSign, Pencil, Plus, Trash2, UserRoundCheck } from 'lucide-react'
+import { BedDouble, CalendarDays, CircleDollarSign, Pencil, Plus, Trash2, UserRoundCheck } from 'lucide-react'
 import { apiClient, getApiErrorMessage } from '../../api/client'
 import {
   ConfirmationDialog,
@@ -487,7 +489,7 @@ export function OperationsPage() {
             <EmptyState title="قائمة الانتظار فارغة" description="لا توجد مواعيد تطابق التاريخ والقسم المحددين." />
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[760px] text-start">
+              <DataTable sortableColumns={[0, 1, 2, 3, 4]} className="w-full min-w-[760px] text-start">
                 <thead><tr className="border-b border-slate-100 text-xs font-bold uppercase text-slate-400"><th className="px-3 py-3">الانتظار</th><th className="px-3 py-3">المريض</th><th className="px-3 py-3">القسم</th><th className="px-3 py-3">التاريخ</th><th className="px-3 py-3">الحالة</th><th className="px-3 py-3">تحديث</th></tr></thead>
                 <tbody className="divide-y divide-slate-100">
                   {queuedAppointments.map((item) => (
@@ -495,7 +497,7 @@ export function OperationsPage() {
                       <td className="px-3 py-3 font-semibold text-slate-800">#{item.queue_number}</td>
                       <td className="px-3 py-3 text-sm text-slate-600">المريض رقم {item.patient}</td>
                       <td className="px-3 py-3 text-sm text-slate-600">{departments.find((department) => department.id === item.department)?.name ?? `#${item.department}`}</td>
-                      <td className="px-3 py-3 text-sm text-slate-600">{formatDateTime(item.appointment_date)}</td>
+                      <td data-sort={item.appointment_date} className="px-3 py-3 text-sm text-slate-600">{formatDateTime(item.appointment_date)}</td>
                       <td className="px-3 py-3"><StatusBadge value={item.status} /></td>
                       <td className="whitespace-nowrap px-3 py-3">
                         {canManageAppointments ? (
@@ -512,16 +514,16 @@ export function OperationsPage() {
                                   {appointmentStatuses.filter((status) => status === item.status || nextAppointmentStatuses[item.status].includes(status)).map((status) => <option key={status} value={status}>{getStatusLabel(status)}</option>)}
                                 </ModernSelect>
                               : <StatusBadge value={item.status} />}
-                            {item.status === 'scheduled' && <SecondaryButton disabled={saving} onClick={() => startEditingAppointment(item)}><Pencil size={14} />تعديل</SecondaryButton>}
-                            {nextAppointmentStatuses[item.status].includes('cancelled') && <SecondaryButton disabled={saving} onClick={() => requestConfirmation(`هل تريد إلغاء الموعد رقم ${item.id}؟`, 'تأكيد الإلغاء', () => updateAppointmentStatus(item.id, 'cancelled'))} className="text-rose-700"><Ban size={14} />إلغاء</SecondaryButton>}
-                            {(item.status === 'scheduled' || item.status === 'cancelled') && <SecondaryButton disabled={saving} onClick={() => requestConfirmation(`سيُحذف الموعد رقم ${item.id} من العرض، مع الاحتفاظ بأثره في سجل التدقيق.`, 'حذف الموعد', () => removeRecord('/api/operations/appointments', item.id, 'تم حذف الموعد من العرض.'))} className="text-rose-700"><Trash2 size={14} />حذف</SecondaryButton>}
+                            {item.status === 'scheduled' && <TableAction action="edit" disabled={saving} onClick={() => startEditingAppointment(item)} />}
+                            {nextAppointmentStatuses[item.status].includes('cancelled') && <TableAction action="cancel" label="إلغاء الموعد" disabled={saving} onClick={() => requestConfirmation(`هل تريد إلغاء الموعد رقم ${item.id}؟`, 'تأكيد الإلغاء', () => updateAppointmentStatus(item.id, 'cancelled'))} />}
+                            {(item.status === 'scheduled' || item.status === 'cancelled') && <TableAction action="delete" label="حذف الموعد" disabled={saving} onClick={() => requestConfirmation(`سيُحذف الموعد رقم ${item.id} من العرض، مع الاحتفاظ بأثره في سجل التدقيق.`, 'حذف الموعد', () => removeRecord('/api/operations/appointments', item.id, 'تم حذف الموعد من العرض.'))} />}
                           </div>
                         ) : <StatusBadge value={item.status} />}
                       </td>
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </DataTable>
             </div>
           )}
         </Panel>

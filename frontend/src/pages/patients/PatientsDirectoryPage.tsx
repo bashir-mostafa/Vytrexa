@@ -1,10 +1,15 @@
+import { DataTable } from '../../components/DataTable'
 import { ModernSelect } from '../../components/ModernSelect'
-import { Plus, Search, ShieldCheck, UserRound, UsersRound } from 'lucide-react'
+import { Plus, ScanLine, Search, ShieldCheck, UserRound, UsersRound } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { apiClient, getApiErrorMessage } from '../../api/client'
 import { ConfirmationDialog, Modal, PageHeader, Panel, PrimaryButton, SecondaryButton, StatusBadge, ErrorAlert, EmptyState } from '../../components/OperationalUI'
 import { PatientLookup } from '../../components/PatientLookup'
+import { FacilityIdentityRequests } from '../../components/FacilityIdentityRequests'
+import { EmergencyCardScanner } from '../../components/EmergencyCardScanner'
+import { PatientIdentityDialog } from '../../components/PatientIdentityDialog'
+import { TableAction } from '../../components/TableAction'
 import { useAuth } from '../../context/AuthContext'
 import type { MasterPatient, MatchCandidate, PatientLink } from '../../types/patients'
 import { formatDate } from '../../utils/format'
@@ -44,7 +49,7 @@ function splitList(value: string): string[] {
 }
 
 export function PatientsDirectoryPage() {
-  const { hasPermission } = useAuth()
+  const { hasPermission, activeOrganization } = useAuth()
   const [rows, setRows] = useState<PatientRow[]>([])
   const [candidates, setCandidates] = useState<MatchCandidate[]>([])
   const [tab, setTab] = useState<DirectoryTab>('patients')
@@ -55,6 +60,8 @@ export function PatientsDirectoryPage() {
   const [error, setError] = useState('')
   const [matchError, setMatchError] = useState('')
   const [showRegistration, setShowRegistration] = useState(false)
+  const [showScanner, setShowScanner] = useState(false)
+  const [identityPatientId, setIdentityPatientId] = useState<number | null>(null)
   const [registrationMode, setRegistrationMode] = useState<RegistrationMode>('new')
   const [form, setForm] = useState(initialForm)
   const [existingPatient, setExistingPatient] = useState<MasterPatient | null>(null)
@@ -265,6 +272,13 @@ export function PatientsDirectoryPage() {
         ) : undefined}
       />
 
+      {hasPermission('patients.emergency_card.scan') && <SecondaryButton onClick={() => setShowScanner(true)}>
+        <ScanLine size={16} />مسح بطاقة الطوارئ
+      </SecondaryButton>}
+      {showScanner && <EmergencyCardScanner onClose={() => setShowScanner(false)} />}
+      {identityPatientId !== null && <PatientIdentityDialog patientId={identityPatientId} source="facility" onClose={() => setIdentityPatientId(null)} />}
+      {canLink && <FacilityIdentityRequests organizationId={activeOrganization?.id ?? null} onLinked={() => void loadPatients()} />}
+
       <div className="flex flex-wrap gap-2 border-b border-slate-200">
         <button
           type="button"
@@ -307,7 +321,7 @@ export function PatientsDirectoryPage() {
             />
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[700px] text-start">
+              <DataTable sortableColumns={[0, 1, 2, 3, 4]} className="w-full min-w-[700px] text-start">
                 <thead>
                   <tr className="border-b border-slate-100 text-[11px] font-bold uppercase tracking-wider text-slate-400">
                     <th className="px-3 py-3">المريض</th>
@@ -335,18 +349,21 @@ export function PatientsDirectoryPage() {
                         </Link>
                       </td>
                       <td className="px-3 py-4 text-sm font-medium text-slate-700">{link.local_mrn}</td>
-                      <td className="px-3 py-4 text-sm text-slate-600">{formatDate(patient.date_of_birth)}</td>
+                      <td data-sort={patient.date_of_birth} className="px-3 py-4 text-sm text-slate-600">{formatDate(patient.date_of_birth)}</td>
                       <td className="px-3 py-4 text-sm text-slate-600">{patient.blood_type || '—'}</td>
-                      <td className="px-3 py-4">
+                      <td data-sort={link.created_at} className="px-3 py-4">
                         {link.is_primary ? <StatusBadge value="primary" /> : <span className="text-sm text-slate-500">{formatDate(link.created_at)}</span>}
                       </td>
                       <td className="whitespace-nowrap px-3 py-4 text-end">
-                        <Link to={`/patients/${patient.id}`} className="text-sm font-semibold text-teal-800 hover:underline">عرض الملف</Link>
+                        <div className="flex items-center gap-3">
+                          <TableAction action="view" label={`البيانات الشخصية · ${patient.full_name}`} onClick={() => setIdentityPatientId(patient.id)} />
+                          <TableAction action="open" label={`فتح ملف ${patient.full_name}`} to={`/patients/${patient.id}`} />
+                        </div>
                       </td>
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </DataTable>
             </div>
           )}
         </Panel>

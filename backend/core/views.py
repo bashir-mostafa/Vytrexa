@@ -13,6 +13,7 @@ from rest_framework.views import APIView
 from rest_framework.pagination import PageNumberPagination
 
 from accounts.models import AuditLog, Membership
+from accounts.governorate_access import require_governorate
 from accounts.permissions import HasOrgPermission
 from core.context import get_current_tenant_id, get_is_ministry_staff
 from core.models import Department, Organization, FacilityType
@@ -293,7 +294,9 @@ class DepartmentListView(WritePermissionMixin, APIView):
 
     @staticmethod
     def _validate_department_organization(request, organization):
-        if not DepartmentListView._is_ministry_user(request):
+        if DepartmentListView._is_ministry_user(request):
+            require_governorate(request.user, 'facilities.update', organization.governorate)
+        else:
             tenant_id = get_current_tenant_id() or request.user.organization_id
             if not tenant_id or organization.pk != tenant_id:
                 raise PermissionDenied('You may only manage departments in your active organization.')
@@ -313,7 +316,7 @@ class DepartmentListView(WritePermissionMixin, APIView):
 class DepartmentDetailView(WritePermissionMixin, APIView):
     required_permission = 'departments.manage'
 
-    def patch(self, request, pk):
+    def get_department(self, request, pk):
         if DepartmentListView._is_ministry_user(request):
             departments = Department.all_objects.all()
         else:
@@ -323,6 +326,11 @@ class DepartmentDetailView(WritePermissionMixin, APIView):
             department = departments.get(pk=pk, deleted_at__isnull=True)
         except Department.DoesNotExist:
             raise NotFound()
+        DepartmentListView._validate_department_organization(request, department.organization)
+        return department
+
+    def patch(self, request, pk):
+        department = self.get_department(request, pk)
         serializer = DepartmentWriteSerializer(department, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         DepartmentListView._validate_department_organization(
@@ -339,3 +347,12 @@ class DepartmentDetailView(WritePermissionMixin, APIView):
                 department.organization_id,
             )
         return Response(DepartmentListView._serialize_department(department))
+
+    @transaction.atomic
+    def delete(self, request, pk):
+        department = self.get_department(request, pk)
+        department.is_active = False
+        department.deleted_at = timezone.now()
+        department.save(update_fields=['is_active', 'deleted_at', 'updated_at'])
+        _audit(request, 'DELETE', 'department', department, department.organization_id)
+        return Response(status=204)
