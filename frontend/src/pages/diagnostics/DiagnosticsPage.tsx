@@ -1,10 +1,12 @@
-import { TablePagination, useTablePageSize } from '../../components/TablePagination'
-import { ModernSelect } from '../../components/ModernSelect'
+import { SearchInput } from '../../components/forms/SearchInput'
+import { TextField } from '../../components/forms/TextField'
+import { TablePagination, useTablePageSize } from '../../components/tables/TablePagination'
+import { ModernSelect } from '../../components/forms/ModernSelect'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import axios from 'axios'
 import { Check, FlaskConical, Pencil, Plus, Trash2 } from 'lucide-react'
 import { apiClient, getApiErrorMessage } from '../../api/client'
-import { AccessGatePrompt } from '../../components/PatientAccessActions'
+import { AccessGatePrompt } from '../../components/patients/PatientAccessActions'
 import {
   ConfirmationDialog,
   EmptyState,
@@ -238,7 +240,7 @@ export function DiagnosticsPage() {
       <form className="flex flex-wrap gap-3 rounded-xl border bg-white p-3" onSubmit={(event) => {
         event.preventDefault(); setPage(1); setSearch(searchInput.trim())
       }}>
-        <input value={searchInput} onChange={(event) => setSearchInput(event.target.value)} placeholder="بحث بالمريض أو الفحص" className="min-w-40 flex-1 rounded-xl border px-3" />
+        <SearchInput value={searchInput} onChange={(event) => setSearchInput(event.target.value)} placeholder="بحث بالمريض أو الفحص" className="min-w-40 flex-1" />
         <ModernSelect value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setPage(1) }}>
           <option value="">كل الحالات</option><option value="pending">معلّق</option>
           <option value="in_progress">قيد التنفيذ</option><option value="completed">مكتمل</option><option value="cancelled">ملغى</option>
@@ -255,7 +257,7 @@ export function DiagnosticsPage() {
                 required
                 value={form.clinical_order}
                 onChange={(event) => setForm({ ...form, clinical_order: event.target.value })}
-                className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"
+                className="form-control"
               >
                 <option value="">اختر طلب مختبر مفتوحًا</option>
                 {pendingOrders.map((order) => (
@@ -263,9 +265,9 @@ export function DiagnosticsPage() {
                 ))}
               </ModernSelect>
             </label>
-            <Field label="قيمة النتيجة" required value={form.result_value} onChange={(value) => setForm({ ...form, result_value: value })} />
-            <Field label="الوحدة" value={form.unit} onChange={(value) => setForm({ ...form, unit: value })} />
-            <Field label="النطاق المرجعي" value={form.reference_range} onChange={(value) => setForm({ ...form, reference_range: value })} />
+            <TextField label="قيمة النتيجة" required value={form.result_value} onChange={(value) => setForm({ ...form, result_value: value })} />
+            <TextField label="الوحدة" value={form.unit} onChange={(value) => setForm({ ...form, unit: value })} />
+            <TextField label="النطاق المرجعي" value={form.reference_range} onChange={(value) => setForm({ ...form, reference_range: value })} />
             <label className="flex items-center gap-2 self-end rounded-xl bg-slate-50 px-3 py-2.5 text-sm text-slate-700">
               <input type="checkbox" checked={form.is_abnormal} onChange={(event) => setForm({ ...form, is_abnormal: event.target.checked, is_critical: event.target.checked ? form.is_critical : false })} />
               غير طبيعية
@@ -357,9 +359,9 @@ export function DiagnosticsPage() {
       {editingResult && (
         <Modal title={amending ? 'تصحيح نتيجة معتمدة' : 'تعديل نتيجة أولية'} onClose={() => setEditingResult(null)}>
           <form className="grid gap-4 sm:grid-cols-2" onSubmit={(event) => void saveResultEdit(event)}>
-            <Field label="قيمة النتيجة" required value={editForm.result_value} onChange={(value) => setEditForm({ ...editForm, result_value: value })} />
-            <Field label="الوحدة" value={editForm.unit} onChange={(value) => setEditForm({ ...editForm, unit: value })} />
-            <Field label="النطاق المرجعي" value={editForm.reference_range} onChange={(value) => setEditForm({ ...editForm, reference_range: value })} />
+            <TextField label="قيمة النتيجة" required value={editForm.result_value} onChange={(value) => setEditForm({ ...editForm, result_value: value })} />
+            <TextField label="الوحدة" value={editForm.unit} onChange={(value) => setEditForm({ ...editForm, unit: value })} />
+            <TextField label="النطاق المرجعي" value={editForm.reference_range} onChange={(value) => setEditForm({ ...editForm, reference_range: value })} />
             <label className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2.5 text-sm text-slate-700">
               <input type="checkbox" checked={editForm.is_abnormal} onChange={(event) => setEditForm({ ...editForm, is_abnormal: event.target.checked, is_critical: event.target.checked ? editForm.is_critical : false })} />
               غير طبيعية
@@ -404,24 +406,5 @@ export function DiagnosticsPage() {
         />
       )}
     </div>
-  )
-}
-
-function Field({
-  label,
-  value,
-  onChange,
-  required = false,
-}: {
-  label: string
-  value: string
-  onChange: (value: string) => void
-  required?: boolean
-}) {
-  return (
-    <label className="block">
-      <span className="mb-1.5 block text-sm font-semibold text-slate-700">{label}</span>
-      <input required={required} value={value} onChange={(event) => onChange(event.target.value)} className="h-10 w-full rounded-xl border border-slate-200 px-3 text-sm" />
-    </label>
   )
 }

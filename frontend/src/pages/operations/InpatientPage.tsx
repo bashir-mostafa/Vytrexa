@@ -1,7 +1,9 @@
-import { TablePagination, useTablePageSize } from '../../components/TablePagination'
+import { SearchInput } from '../../components/forms/SearchInput'
+import { inputClass as input } from '../../components/forms/formStyles'
+import { TablePagination, useTablePageSize } from '../../components/tables/TablePagination'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { apiClient, getApiErrorMessage } from '../../api/client'
-import { ModernSelect } from '../../components/ModernSelect'
+import { ModernSelect } from '../../components/forms/ModernSelect'
 import { EmptyState, ErrorAlert, PageHeader, Panel, PrimaryButton, SecondaryButton, SuccessAlert } from '../../components/OperationalUI'
 import { useAuth } from '../../context/AuthContext'
 import { formatDateTime } from '../../utils/format'
@@ -14,7 +16,6 @@ interface Movement { id: number; from_bed: number; to_bed: number; reason: strin
 interface Page { count: number; results: Admission[] }
 interface Stats { beds: Record<string, number>; active_admissions: number; average_stay_hours: number | null }
 const labels: Record<string, string> = { available: 'متاح', occupied: 'مشغول', maintenance: 'صيانة', reserved: 'محجوز', cleaning: 'تنظيف', nursing: 'تمريض', physician: 'طبيب' }
-const input = 'h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm'
 
 export function InpatientPage() {
   const { hasPermission } = useAuth()
@@ -112,7 +113,7 @@ export function InpatientPage() {
     </Panel>}
     <Panel title="الإقامات النشطة">
       <form className="mb-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget); setPage(1); setFilter(String(f.get('patient') ?? '')) }}>
-        <input name="patient" className={input + ' max-w-48'} placeholder="رقم المريض" defaultValue={search} onChange={(e) => setSearch(e.target.value)} />
+        <SearchInput name="patient" className="max-w-48 w-full" placeholder="رقم المريض" defaultValue={search} onChange={(e) => setSearch(e.target.value)} />
         <SecondaryButton type="submit">بحث</SecondaryButton>
       </form>
       {rows.length === 0 ? <EmptyState title="لا توجد إقامات نشطة" description="ستظهر الإقامات هنا بعد القبول." /> : rows.map((r) =>

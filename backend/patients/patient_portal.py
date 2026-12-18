@@ -3,7 +3,7 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers, status
 from rest_framework.exceptions import PermissionDenied, ValidationError
-from rest_framework.pagination import PageNumberPagination
+from config.pagination import TablePagination
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -13,17 +13,11 @@ from patients.models import AccessRequest, Consent, MasterPatient, PatientAccess
 from patients.serializers import validate_access_scope
 
 
-class PortalPage(PageNumberPagination):
-    page_size = 10
-    page_size_query_param = 'page_size'
-    max_page_size = 100
-
-
-class RequestPage(PortalPage):
+class RequestPage(TablePagination):
     page_query_param = 'request_page'
 
 
-class ConsentPage(PortalPage):
+class ConsentPage(TablePagination):
     page_query_param = 'consent_page'
 
 
@@ -144,7 +138,7 @@ class PatientPortalHistoryView(APIView):
         search = request.query_params.get('search', '').strip()[:255]
         if search:
             events = events.filter(organization_name__icontains=search)
-        paginator = PortalPage()
+        paginator = TablePagination()
         page = paginator.paginate_queryset(events, request, view=self)
         AuditLog.objects.create(user=request.user, action='READ', resource='patient_access_history', resource_id=str(patient.pk))
         return paginator.get_paginated_response([{
@@ -163,7 +157,7 @@ class PatientPortalNotificationsView(APIView):
         unread_count = notices.filter(read_at__isnull=True).count()
         if request.query_params.get('summary') == '1':
             return Response({'unread_count': unread_count})
-        paginator = PortalPage()
+        paginator = TablePagination()
         page = paginator.paginate_queryset(notices.select_related('first_event'), request, view=self)
         response = paginator.get_paginated_response([{
             'id': notice.pk,

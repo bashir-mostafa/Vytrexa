@@ -3,7 +3,7 @@ import { BrainCircuit, Download, Trash2 } from 'lucide-react'
 import { apiClient, getApiErrorMessage } from '../../api/client'
 import { getTokens } from '../../api/tokenStore'
 import { useAuth } from '../../context/AuthContext'
-import { ModernSelect } from '../../components/ModernSelect'
+import { ModernSelect } from '../../components/forms/ModernSelect'
 import { ErrorAlert, PageHeader, Panel, SuccessAlert } from '../../components/OperationalUI'
 
 interface Model { name: string; size: number | null; modified_at: string | null }

@@ -1,12 +1,16 @@
-import { TablePagination, useTablePageSize } from '../../components/TablePagination'
+import { Fragment } from 'react'
+import { SearchInput } from '../../components/forms/SearchInput'
+import { pageRows, TablePagination, useTablePageSize } from '../../components/tables/TablePagination'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { BarChart3, Building2, ChevronDown, Search, ShieldCheck, UserRound, UsersRound, type LucideIcon } from 'lucide-react'
+import { BarChart3, Building2, ShieldCheck, UsersRound, type LucideIcon } from 'lucide-react'
 import { apiClient } from '../../api/client'
-import { AccessDenied } from '../../components/PermissionGuard'
+import { AccessDenied } from '../../components/access/PermissionGuard'
 import { ErrorAlert, Modal, PageHeader, Panel, PrimaryButton, SecondaryButton, SuccessAlert } from '../../components/OperationalUI'
 import { useAuth } from '../../context/AuthContext'
-import { ScopeSelect } from './ScopeSelect'
-import { RecordLifecycleActions } from '../../components/RecordLifecycleActions'
+import { SelectField } from '../../components/forms/SelectField'
+import { RecordLifecycleActions } from '../../components/tables/RecordLifecycleActions'
+import { DataTable } from '../../components/tables/DataTable'
+import { TableAction } from '../../components/tables/TableAction'
 
 interface Scope {
   id: number
@@ -135,9 +139,7 @@ export function MinistryScopePage() {
       return sort === 'name-desc' ? -byName : sort === 'count' ? b.scopes.length - a.scopes.length || byName : byName
     })
   }, [groups, query, governorateFilter, statusFilter, sort, governorateNames])
-  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize))
-  const currentPage = Math.min(page, pageCount)
-  const visible = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize)
+  const visible = pageRows(filtered, page, pageSize)
 
   async function load() {
     try {
@@ -183,67 +185,80 @@ export function MinistryScopePage() {
     <Panel title="الموظفون ونطاقات الصلاحيات">
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         <label className="text-sm font-semibold">البحث
-          <div className="relative mt-1.5"><Search size={16} className="absolute right-3 top-3 text-slate-400" />
-            <input value={query} onChange={(event) => { setQuery(event.target.value); setPage(1) }} placeholder="اسم الموظف أو المحافظة" className="h-10 w-full rounded-lg border bg-white pr-9 pl-3 font-normal" />
+          <div className="relative mt-1.5">
+            <SearchInput value={query} onChange={(event) => { setQuery(event.target.value); setPage(1) }} placeholder="اسم الموظف أو المحافظة"  />
           </div>
         </label>
-        <ScopeSelect label="المحافظة" placeholder="كل المحافظات" value={governorateFilter}
+        <SelectField label="المحافظة" placeholder="كل المحافظات" value={governorateFilter}
           onChange={(value) => { setGovernorateFilter(value); setPage(1) }}
           options={[{ value: '', label: 'كل المحافظات' }, ...[...options.governorates].sort((a, b) => a.name.localeCompare(b.name, 'ar')).map((item) => ({ value: String(item.id), label: item.name }))]} />
-        <ScopeSelect label="حالة النطاق" placeholder="كل الحالات" value={statusFilter} searchable={false}
+        <SelectField label="حالة النطاق" placeholder="كل الحالات" value={statusFilter} searchable={false}
           onChange={(value) => { setStatusFilter(value); setPage(1) }}
           options={[{ value: 'all', label: 'كل الحالات' }, { value: 'active', label: 'نشط' }, { value: 'inactive', label: 'معطّل' }]} />
-        <ScopeSelect label="الفرز" placeholder="اختر الفرز" value={sort} searchable={false}
+        <SelectField label="الفرز" placeholder="اختر الفرز" value={sort} searchable={false}
           onChange={(value) => { setSort(value); setPage(1) }}
           options={[{ value: 'name-asc', label: 'الاسم تصاعديًا' }, { value: 'name-desc', label: 'الاسم تنازليًا' }, { value: 'count', label: 'عدد المحافظات' }]} />
       </div>
       <p className="mt-4 text-xs text-slate-500">عدد الموظفين المعروضين {filtered.length}</p>
-      <div className="mt-3 space-y-3">
-        {visible.length === 0 && <p className="rounded-xl border border-dashed p-6 text-center text-sm text-slate-500">لا توجد نتائج مطابقة.</p>}
-        {visible.map((user) => {
-          const isExpanded = expanded.includes(user.id)
-          const shownScopes = user.scopes.filter((row) =>
-            (!governorateFilter || String(row.governorate) === governorateFilter) &&
-            (statusFilter === 'all' || (statusFilter === 'active' ? row.is_active && governorateNames.get(row.governorate)?.is_active : !row.is_active || !governorateNames.get(row.governorate)?.is_active)),
-          )
-          return <article key={user.id} className="overflow-hidden rounded-xl border border-slate-200">
-            <button type="button" aria-expanded={isExpanded} onClick={() => setExpanded((current) => isExpanded ? current.filter((id) => id !== user.id) : [...current, user.id])}
-              className="flex w-full items-center gap-3 bg-slate-50 p-4 text-right hover:bg-slate-100">
-              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-teal-100 text-teal-800"><UserRound size={20} /></span>
-              <span className="flex-1"><span className="block font-semibold text-slate-900">{user.full_name || user.username}</span>
-                <span className="mt-1 block text-xs text-slate-500">{user.scopes.length} محافظة مرتبطة</span></span>
-              <ChevronDown size={18} className={isExpanded ? 'rotate-180 text-slate-500' : 'text-slate-500'} />
-            </button>
-            {isExpanded && <div className="space-y-3 p-4">
-              {shownScopes.length === 0 && <p className="text-sm text-slate-500">لم تُضف نطاقات لهذا الموظف بعد.</p>}
-              {shownScopes.map((row) => {
-                const governorate = governorateNames.get(row.governorate)
-                const active = row.is_active && governorate?.is_active
-                return <div key={row.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-100 p-3">
-                  <div><p className="font-semibold">{governorate?.name ?? 'محافظة غير متاحة'} <span className={`ms-1 text-xs ${active ? 'text-emerald-700' : 'text-amber-700'}`}>{active ? 'نشط' : 'معطّل'}</span></p>
-                    <p className="mt-1 text-sm text-slate-500">{Object.keys(labels).filter((key) => row.permissions[key]).map((key) => labels[key]).join('، ') || 'دون صلاحيات'}</p>
-                    {governorate?.is_active === false && <p className="mt-1 text-xs text-amber-700">المحافظة معطّلة في سجل المحافظات.</p>}
-                  </div><div className="flex items-center gap-2"><SecondaryButton onClick={() => edit(row)}>تعديل</SecondaryButton>
-                    <RecordLifecycleActions name={governorate?.name ?? 'نطاق المحافظة'} active={row.is_active} canToggle canDelete
-                      onToggle={() => apiClient.patch(`/api/ministry/governorate-scopes/${row.id}/`, { is_active: !row.is_active })}
-                      onDelete={() => apiClient.delete(`/api/ministry/governorate-scopes/${row.id}/`)} onChanged={() => void load()} />
+      <div className="mt-3 overflow-x-auto rounded-xl border border-slate-200">
+        <DataTable autoPaginate={false} sortableColumns={[0, 1]}
+          sort={sort === 'count' ? { column: 1, direction: 'desc' } : { column: 0, direction: sort === 'name-desc' ? 'desc' : 'asc' }}
+          onSortChange={(next) => { setSort(next.column === 1 ? 'count' : next.direction === 'desc' ? 'name-desc' : 'name-asc'); setPage(1) }}
+          className="w-full min-w-[640px] text-sm">
+          <thead><tr><th>الموظف</th><th>عدد المحافظات</th><th>المحافظات</th><th>الإجراءات</th></tr></thead>
+          <tbody>
+            {!visible.length && <tr><td colSpan={4} className="p-6 text-center text-slate-500">لا توجد نتائج مطابقة.</td></tr>}
+            {visible.map((user) => {
+              const isExpanded = expanded.includes(user.id)
+              const shownScopes = user.scopes.filter((row) =>
+                (!governorateFilter || String(row.governorate) === governorateFilter) &&
+                (statusFilter === 'all' || (statusFilter === 'active' ? row.is_active && governorateNames.get(row.governorate)?.is_active : !row.is_active || !governorateNames.get(row.governorate)?.is_active)))
+              return <Fragment key={user.id}>
+                <tr>
+                  <td><span className="font-semibold text-slate-900">{user.full_name || user.username}</span></td>
+                  <td>{user.scopes.length}</td>
+                  <td>{user.scopes.map(row => governorateNames.get(row.governorate)?.name ?? 'غير متاحة').join('، ') || '—'}</td>
+                  <td><div className="flex items-center gap-2">
+                    <TableAction action="view" label="عرض نطاقات الموظف" onClick={() => setExpanded(current => isExpanded ? current.filter(id => id !== user.id) : [...current, user.id])} />
+                    <TableAction action="add" label="إضافة محافظة" onClick={() => edit(undefined, user.id)} />
+                  </div></td>
+                </tr>
+                {isExpanded && <tr><td colSpan={4} className="bg-slate-50 p-4">
+                  <div className="space-y-3">
+                    {!shownScopes.length && <p className="text-slate-500">لا توجد نطاقات مطابقة.</p>}
+                    {shownScopes.map(row => {
+                      const gov = governorateNames.get(row.governorate)
+                      const active = row.is_active && gov?.is_active
+                      return <div key={row.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3">
+                        <div>
+                          <p className="font-semibold">{gov?.name ?? 'محافظة غير متاحة'} <span className={active ? 'text-emerald-700' : 'text-amber-700'}>{active ? 'نشط' : 'معطّل'}</span></p>
+                          <p className="mt-1 text-slate-500">{Object.keys(labels).filter(key => row.permissions[key]).map(key => labels[key]).join('، ') || 'دون صلاحيات'}</p>
+                          {gov?.is_active === false && <p className="text-xs text-amber-700">المحافظة معطّلة في سجل المحافظات.</p>}
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <TableAction action="edit" onClick={() => edit(row)} />
+                          <RecordLifecycleActions name={gov?.name ?? 'نطاق المحافظة'} active={row.is_active} canToggle canDelete
+                            onToggle={() => apiClient.patch(`/api/ministry/governorate-scopes/${row.id}/`, { is_active: !row.is_active })}
+                            onDelete={() => apiClient.delete(`/api/ministry/governorate-scopes/${row.id}/`)} onChanged={() => void load()} />
+                        </div>
+                      </div>
+                    })}
                   </div>
-                </div>
-              })}
-              <SecondaryButton onClick={() => edit(undefined, user.id)}>إضافة محافظة</SecondaryButton>
-            </div>}
-          </article>
-        })}
+                </td></tr>}
+              </Fragment>
+            })}
+          </tbody>
+        </DataTable>
       </div>
-        <TablePagination page={currentPage} total={filtered.length} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={changePageSize} />
+        <TablePagination page={page} total={filtered.length} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={changePageSize} />
     </Panel>
     {open && <Modal title="نطاق صلاحيات المحافظة" onClose={() => { if (!saving) setOpen(false) }}>
       <form onSubmit={save} className="space-y-4">
         {error && <ErrorAlert>{error}</ErrorAlert>}
-        <ScopeSelect label="الموظف" placeholder="اختر الموظف" required disabled={editing !== null} value={form.user}
+        <SelectField label="الموظف" placeholder="اختر الموظف" required disabled={editing !== null} value={form.user}
           options={options.users.map((user) => ({ value: String(user.id), label: user.full_name || user.username })).sort((a, b) => a.label.localeCompare(b.label, 'ar'))}
           onChange={(user) => setForm({ ...form, user, governorate: '' })} />
-        <ScopeSelect label="المحافظة" placeholder="اختر المحافظة" required disabled={editing !== null} value={form.governorate}
+        <SelectField label="المحافظة" placeholder="اختر المحافظة" required disabled={editing !== null} value={form.governorate}
           onChange={(governorate) => setForm({ ...form, governorate })}
           options={[...options.governorates].sort((a, b) => a.name.localeCompare(b.name, 'ar')).map((item) => {
             const assigned = editing === null && rows.some((row) => row.user === Number(form.user) && row.governorate === item.id)

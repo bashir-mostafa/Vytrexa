@@ -10,7 +10,7 @@ from patients.models import MasterPatient
 from clinical.models import Encounter
 from diagnostics.models import LabResult
 from rest_framework.views import APIView
-from rest_framework.pagination import PageNumberPagination
+from config.pagination import TablePagination
 
 from accounts.models import AuditLog, Membership
 from accounts.governorate_access import require_governorate
@@ -28,17 +28,11 @@ class FacilityTypeCatalogView(APIView):
         return Response(FacilityTypeSerializer(types, many=True).data)
 
 
-class CorePagination(PageNumberPagination):
-    page_size = 10
-    page_size_query_param = 'page_size'
-    max_page_size = 100
-
-
 def _paginate_if_requested(request, rows, serializer):
     """Keep legacy array responses unless the caller explicitly requests a page."""
     if 'page' not in request.query_params and 'page_size' not in request.query_params:
         return Response([serializer(row) for row in rows])
-    paginator = CorePagination()
+    paginator = TablePagination()
     page = paginator.paginate_queryset(rows, request)
     return paginator.get_paginated_response([serializer(row) for row in page])
 

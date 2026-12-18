@@ -1,8 +1,9 @@
+import { inputClass as input } from '../../components/forms/formStyles'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { apiClient, getApiErrorMessage } from '../../api/client'
-import { ModernSelect } from '../../components/ModernSelect'
-import { RecordLifecycleActions } from '../../components/RecordLifecycleActions'
-import { DataTable } from '../../components/DataTable'
+import { ModernSelect } from '../../components/forms/ModernSelect'
+import { RecordLifecycleActions } from '../../components/tables/RecordLifecycleActions'
+import { DataTable } from '../../components/tables/DataTable'
 import { ErrorAlert, PageHeader, Panel, PrimaryButton, SecondaryButton, SuccessAlert } from '../../components/OperationalUI'
 import { useAuth } from '../../context/AuthContext'
 
@@ -11,7 +12,6 @@ interface Balance { id: number; warehouse: number; item: number; quantity: numbe
 interface Line { item: number; quantity: number; received: number; unit_price: string }
 interface Order { id: number; supplier: number; warehouse: number; status: string; lines: Line[] }
 interface Movement { id: number; item: number; warehouse: number; quantity: number; kind: string; reference: string }
-const input = 'h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm'
 const labels: Record<string, string> = { draft: 'مسودة', submitted: 'مرسل', approved: 'معتمد', partial: 'مستلم جزئياً', received: 'مستلم', cancelled: 'ملغى' }
 const url = '/api/operations'
 

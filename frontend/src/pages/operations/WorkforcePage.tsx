@@ -1,6 +1,7 @@
+import { inputClass as input } from '../../components/forms/formStyles'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { apiClient, getApiErrorMessage } from '../../api/client'
-import { ModernSelect } from '../../components/ModernSelect'
+import { ModernSelect } from '../../components/forms/ModernSelect'
 import { ErrorAlert, PageHeader, Panel, PrimaryButton, SecondaryButton, SuccessAlert } from '../../components/OperationalUI'
 import { useAuth } from '../../context/AuthContext'
 import { formatDateTime } from '../../utils/format'
@@ -10,7 +11,6 @@ interface Leave { id: number; user: number; starts_at: string; ends_at: string; 
 interface Handover { id: number; from_shift: number; to_shift: number; summary: string; acknowledged_at: string | null }
 interface Staff { user_id: number; user__full_name: string }
 interface Department { id: number; name: string }
-const input = 'h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm'
 const labels: Record<string, string> = { scheduled: 'مجدولة', cancelled: 'ملغاة', pending: 'قيد المراجعة', approved: 'معتمدة', rejected: 'مرفوضة' }
 
 export function WorkforcePage() {

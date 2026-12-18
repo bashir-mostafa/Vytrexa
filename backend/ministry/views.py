@@ -4,7 +4,6 @@ from django.db.models.functions import Substr
 from django.utils import timezone
 from django.shortcuts import get_object_or_404
 from rest_framework import mixins, serializers, status, viewsets
-from rest_framework.pagination import PageNumberPagination
 from config.pagination import TablePagination
 from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.exceptions import MethodNotAllowed, PermissionDenied, ValidationError
@@ -700,15 +699,9 @@ def filter_licenses(queryset, params):
     return queryset.order_by(ordering, 'pk')
 
 
-class LicensePagination(PageNumberPagination):
-    page_size = 10
-    page_size_query_param = 'page_size'
-    max_page_size = 100
-
-
 class ProfessionalDirectoryViewSet(MinistryViewMixin, viewsets.ReadOnlyModelViewSet):
     serializer_class = ProfessionalLicenseSerializer
-    pagination_class = LicensePagination
+    pagination_class = TablePagination
     queryset = ProfessionalLicense.objects.all()
 
     def initial(self, request, *args, **kwargs):
@@ -760,7 +753,7 @@ class ProfessionalLicenseViewSet(MinistryViewMixin, viewsets.ModelViewSet):
     serializer_class = ProfessionalLicenseSerializer
     http_method_names = ['get', 'post', 'patch', 'head', 'options']
 
-    pagination_class = LicensePagination
+    pagination_class = TablePagination
 
     def get_serializer_class(self):
         return LicenseCreateSerializer if self.action == 'create' else self.serializer_class

@@ -2,7 +2,7 @@ from rest_framework import viewsets, status, generics
 from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
-from rest_framework.pagination import PageNumberPagination
+from config.pagination import TablePagination
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 from django.db import transaction
@@ -215,12 +215,6 @@ def switch_org_view(request):
     })
 
 
-class AccountsPagination(PageNumberPagination):
-    page_size = 10
-    page_size_query_param = 'page_size'
-    max_page_size = 100
-
-
 class UserViewSet(viewsets.ReadOnlyModelViewSet):
     """ViewSet for User model (read-only for listing)."""
     
@@ -228,7 +222,7 @@ class UserViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = UserSerializer
     permission_classes = [IsAuthenticated, HasOrgPermission]
     required_permission = 'users.view'
-    pagination_class = AccountsPagination
+    pagination_class = TablePagination
     
     def get_queryset(self):
         tenant_id = get_current_tenant_id()
@@ -439,7 +433,7 @@ class MembershipViewSet(viewsets.ModelViewSet):
     @property
     def required_permission(self):
         return 'memberships.view' if self.action in {'list', 'retrieve'} else 'memberships.manage'
-    pagination_class = AccountsPagination
+    pagination_class = TablePagination
     
     def get_serializer_class(self):
         if self.action == 'create':
@@ -571,6 +565,58 @@ class AuditLogViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = AuditLogSerializer
     permission_classes = [IsAuthenticated, HasOrgPermission]
     required_permission = 'audit.view'
+    pagination_class = TablePagination
+
+    @action(detail=False, methods=['get'])
+    def filter_options(self, request):
+        rows = self.get_queryset()
+        organizations = rows.filter(organization_id__isnull=False).order_by().values(
+            'organization_id', 'organization__name'
+        ).distinct()
+        users = rows.filter(user_id__isnull=False)
+        if request.query_params.get('organization'):
+            users = users.filter(organization_id=request.query_params['organization'])
+        users = users.order_by().values('user_id', 'user__full_name', 'user__email').distinct()
+        return Response({
+            'organizations': [{'id': row['organization_id'], 'name': row['organization__name']} for row in organizations],
+            'users': [{'id': row['user_id'], 'name': row['user__full_name'] or row['user__email']} for row in users],
+        })
+
+    def filter_queryset(self, queryset):
+        queryset = super().filter_queryset(queryset)
+        params = self.request.query_params
+        from datetime import date, time
+        from rest_framework.exceptions import ValidationError
+        for key in ('date_from', 'date_to', 'time_from', 'time_to'):
+            value = params.get(key)
+            if not value:
+                continue
+            try:
+                parsed = date.fromisoformat(value) if key.startswith('date') else time.fromisoformat(value)
+            except ValueError:
+                raise ValidationError({key: 'صيغة التاريخ أو الوقت غير صالحة.'})
+            field = 'created_at__date' if key.startswith('date') else 'created_at__time'
+            lookup = 'gte' if key.endswith('from') else 'lte'
+            queryset = queryset.filter(**{field + '__' + lookup: parsed})
+        search = params.get('search', '').strip()[:200]
+        if search:
+            queryset = queryset.filter(
+                Q(user__email__icontains=search) |
+                Q(user__full_name__icontains=search) |
+                Q(organization__name__icontains=search) |
+                Q(resource__icontains=search) |
+                Q(resource_id__icontains=search)
+            )
+        if params.get('action'):
+            queryset = queryset.filter(action=params['action'])
+        if params.get('organization'):
+            queryset = queryset.filter(organization_id=params['organization'])
+        if params.get('user'):
+            queryset = queryset.filter(user_id=params['user'])
+        ordering = params.get('ordering', '-created_at')
+        if ordering.lstrip('-') not in {'created_at', 'action', 'resource'}:
+            ordering = '-created_at'
+        return queryset.order_by(ordering, '-id')
     
     def get_queryset(self):
         tenant_id = get_current_tenant_id()

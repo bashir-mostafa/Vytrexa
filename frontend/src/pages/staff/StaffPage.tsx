@@ -1,4 +1,4 @@
-import { ModernSelect } from '../../components/ModernSelect'
+import { ModernSelect } from '../../components/forms/ModernSelect'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useFacilityTypeLabel } from '../../hooks/useFacilityTypeLabel'
 import { Building2, KeyRound, Pencil, Plus, UsersRound } from 'lucide-react'
@@ -17,8 +17,8 @@ import {
   PermissionMatrixSelector,
   OrganizationFormModal,
 } from '../../components/OperationalUI'
-import { PermissionGroupsManager } from '../../components/PermissionGroupsManager'
-import { RecordLifecycleActions } from '../../components/RecordLifecycleActions'
+import { PermissionGroupsManager } from '../../components/access/PermissionGroupsManager'
+import { RecordLifecycleActions } from '../../components/tables/RecordLifecycleActions'
 import { useAuth } from '../../context/AuthContext'
 import { useFacilityTypes } from '../../hooks/useFacilityTypes'
 import type { OrganizationInfo, UserProfile } from '../../types/auth'
@@ -550,14 +550,14 @@ export function StaffPage() {
               <div className="grid gap-4 sm:grid-cols-2">
                 <label className="block">
                   <span className="mb-1.5 block text-sm font-semibold text-slate-700">اسم المنشأة</span>
-                  <input required maxLength={255} value={organizationForm.name} onChange={(event) => setOrganizationForm({ ...organizationForm, name: event.target.value })} className="h-10 w-full rounded-xl border border-slate-200 px-3 text-sm" />
+                  <input required maxLength={255} value={organizationForm.name} onChange={(event) => setOrganizationForm({ ...organizationForm, name: event.target.value })} className="form-control" />
                 </label>
                 <label className="block">
                   <span className="mb-1.5 block text-sm font-semibold text-slate-700">نوع المنشأة</span>
                   <ModernSelect required value={organizationForm.org_type} onChange={(event) => {
                     const type = facilityTypes.find((item) => item.code === event.target.value)
                     setOrganizationForm({ ...organizationForm, org_type: event.target.value, enabled_modules: { ...type?.default_modules } })
-                  }} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
+                  }} className="form-control">
                     {facilityTypes.map((type) => <option key={type.code} value={type.code}>{type.name}</option>)}
                   </ModernSelect>
                 </label>
@@ -568,7 +568,7 @@ export function StaffPage() {
                       required={!auth.is_ministry_staff}
                       value={organizationForm.parent_id}
                       onChange={(event) => setOrganizationForm({ ...organizationForm, parent_id: event.target.value })}
-                      className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"
+                      className="form-control"
                     >
                       {auth.is_ministry_staff && <option value="">منشأة رئيسية بلا منشأة أم</option>}
                       {auth.organizations.map((organization) => (
@@ -622,7 +622,7 @@ export function StaffPage() {
               </h3>
               <label className="block sm:col-span-2">
                 <span className="mb-1.5 block text-sm font-semibold text-slate-700">المنشأة</span>
-                <ModernSelect required value={departmentForm.organization_id} onChange={(event) => setDepartmentForm({ ...departmentForm, organization_id: event.target.value })} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
+                <ModernSelect required value={departmentForm.organization_id} onChange={(event) => setDepartmentForm({ ...departmentForm, organization_id: event.target.value })} className="form-control">
                   {(auth.is_ministry_staff ? auth.organizations : activeOrganization ? [activeOrganization] : []).map((organization) => (
                     <option key={organization.id} value={organization.id}>{organization.name} · {getTypeLabel(organization.org_type)}</option>
                   ))}
@@ -630,11 +630,11 @@ export function StaffPage() {
               </label>
               <label className="block">
                 <span className="mb-1.5 block text-sm font-semibold text-slate-700">اسم القسم أو العيادة</span>
-                <input required maxLength={255} placeholder="مثال: العيادة الباطنية" value={departmentForm.name} onChange={(event) => setDepartmentForm({ ...departmentForm, name: event.target.value })} className="h-10 w-full rounded-xl border border-slate-200 px-3 text-sm" />
+                <input required maxLength={255} placeholder="مثال: العيادة الباطنية" value={departmentForm.name} onChange={(event) => setDepartmentForm({ ...departmentForm, name: event.target.value })} className="form-control" />
               </label>
               <label className="block">
                 <span className="mb-1.5 block text-sm font-semibold text-slate-700">الرمز</span>
-                <input required maxLength={50} dir="ltr" placeholder="IM أو PED" value={departmentForm.code} onChange={(event) => setDepartmentForm({ ...departmentForm, code: event.target.value })} className="h-10 w-full rounded-xl border border-slate-200 px-3 text-sm" />
+                <input required maxLength={50} dir="ltr" placeholder="IM أو PED" value={departmentForm.code} onChange={(event) => setDepartmentForm({ ...departmentForm, code: event.target.value })} className="form-control" />
               </label>
               <label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700 sm:col-span-2">
                 <input type="checkbox" checked={departmentForm.is_active} onChange={(event) => setDepartmentForm({ ...departmentForm, is_active: event.target.checked })} />
@@ -679,7 +679,7 @@ export function StaffPage() {
           <form className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" onSubmit={(event) => void createMembership(event)}>
             <label className="block">
               <span className="mb-1.5 block text-sm font-semibold text-slate-700">المستخدم</span>
-              <ModernSelect required value={membershipForm.user} onChange={(event) => setMembershipForm({ ...membershipForm, user: event.target.value })} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
+              <ModernSelect required value={membershipForm.user} onChange={(event) => setMembershipForm({ ...membershipForm, user: event.target.value })} className="form-control">
                 <option value="">اختر مستخدمًا نشطًا</option>
                 {currentUsers.map((user) => <option key={user.id} value={user.id}>{user.full_name} · {user.email}</option>)}
               </ModernSelect>

@@ -1,13 +1,14 @@
-import { DataTable } from '../../components/DataTable'
-import { TableAction } from '../../components/TableAction'
-import { ModernSelect } from '../../components/ModernSelect'
+import { SearchInput } from '../../components/forms/SearchInput'
+import { DataTable } from '../../components/tables/DataTable'
+import { TableAction } from '../../components/tables/TableAction'
+import { ModernSelect } from '../../components/forms/ModernSelect'
 import { Activity, Plus } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import axios from 'axios'
 import { apiClient, getApiErrorMessage } from '../../api/client'
-import { AccessGatePrompt } from '../../components/PatientAccessActions'
-import { PatientLookup } from '../../components/PatientLookup'
+import { AccessGatePrompt } from '../../components/patients/PatientAccessActions'
+import { PatientLookup } from '../../components/patients/PatientLookup'
 import {
   EmptyState,
   ErrorAlert,
@@ -166,7 +167,7 @@ export function EncountersPage() {
           </label>
           <label className="block">
             <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">معرّف مقدم الرعاية</span>
-            <input value={filters.provider} onChange={(event) => setFilters({ ...filters, provider: event.target.value })} inputMode="numeric" placeholder="أي مقدم رعاية" className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm" />
+            <SearchInput value={filters.provider} onChange={(event) => setFilters({ ...filters, provider: event.target.value })} inputMode="numeric" placeholder="أي مقدم رعاية"  />
           </label>
           <label className="block">
             <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">من تاريخ</span>

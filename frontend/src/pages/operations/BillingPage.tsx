@@ -1,6 +1,8 @@
+import { SearchInput } from '../../components/forms/SearchInput'
+import { inputClass as input } from '../../components/forms/formStyles'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { apiClient, getApiErrorMessage } from '../../api/client'
-import { ModernSelect } from '../../components/ModernSelect'
+import { ModernSelect } from '../../components/forms/ModernSelect'
 import { EmptyState, ErrorAlert, PageHeader, Panel, PrimaryButton, SecondaryButton, StatusBadge, SuccessAlert } from '../../components/OperationalUI'
 import { useAuth } from '../../context/AuthContext'
 import { InsuranceClaimPanel } from './InsuranceClaimPanel'
@@ -72,7 +74,6 @@ export function BillingPage() {
     } catch (e) { setError(getApiErrorMessage(e)) }
     finally { setBusy(false) }
   }
-  const input = 'h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm'
   return <div className="space-y-5">
     <PageHeader eyebrow="المالية" title="الفواتير والتحصيل" description="متابعة إيرادات المنشأة والرصيد وربط الفواتير بالخدمات المكتملة." />
     {error && <ErrorAlert>{error}</ErrorAlert>}
@@ -91,8 +92,8 @@ export function BillingPage() {
     </Panel>}
     <Panel title="سجل الفواتير">
       <form className="mb-4 flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); const data = new FormData(e.currentTarget); setPage(1); setSearch(String(data.get('search') || '')); setFilter(String(data.get('status') || '')) }}>
-        <input name="search" className={input + ' max-w-48'} placeholder="رقم فاتورة أو مريض" />
-        <select name="status" className={input + ' max-w-40'} defaultValue=""><option value="">كل الحالات</option><option value="unpaid">غير مدفوعة</option><option value="partial">مدفوعة جزئياً</option><option value="paid">مدفوعة</option></select>
+        <SearchInput name="search" className="max-w-48 w-full" placeholder="رقم فاتورة أو مريض" />
+        <ModernSelect searchable={false} name="status" className={input + ' max-w-40'} defaultValue=""><option value="">كل الحالات</option><option value="unpaid">غير مدفوعة</option><option value="partial">مدفوعة جزئياً</option><option value="paid">مدفوعة</option></ModernSelect>
         <SecondaryButton type="submit">بحث</SecondaryButton>
       </form>
       {rows.length === 0 ? <EmptyState title="لا توجد فواتير" description="ستظهر فواتير المنشأة هنا." /> : rows.map((row) =>
@@ -109,7 +110,7 @@ export function BillingPage() {
         item_type: kind, reference_id: Number(reference), description, quantity: Number(quantity), unit_price: price,
       }), 'تمت إضافة الخدمة.')}>
         <ModernSelect value={kind} onChange={(e) => { setKind(e.target.value); setReference('') }} className={input}>{kinds.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</ModernSelect>
-        <input className={input} placeholder="البحث برقم الخدمة" inputMode="numeric" value={serviceSearch} onChange={(e) => { setServiceSearch(e.target.value.replace(/\D/g, '')); setReference('') }} />
+        <SearchInput placeholder="البحث برقم الخدمة" inputMode="numeric" value={serviceSearch} onChange={(e) => { setServiceSearch(e.target.value.replace(/\D/g, '')); setReference('') }} />
         <ModernSelect required value={reference} onChange={(e) => setReference(e.target.value)} className={input}><option value="">اختر خدمة مكتملة</option>{options.map((o) => <option key={o.id} value={o.id}>#{o.id} · {o.label}</option>)}</ModernSelect>
         <input required className={input} placeholder="وصف البند" value={description} onChange={(e) => setDescription(e.target.value)} />
         <input required className={input} type="number" min="0" step="0.01" placeholder="سعر الوحدة المعتمد" value={price} onChange={(e) => setPrice(e.target.value)} />

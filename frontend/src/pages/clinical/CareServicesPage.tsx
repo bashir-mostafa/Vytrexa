@@ -1,8 +1,10 @@
+import { SearchInput } from '../../components/forms/SearchInput'
+import { inputClass as input } from '../../components/forms/formStyles'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { apiClient, getApiErrorMessage } from '../../api/client'
-import { ModernSelect } from '../../components/ModernSelect'
-import { RecordLifecycleActions } from '../../components/RecordLifecycleActions'
-import { DataTable } from '../../components/DataTable'
+import { ModernSelect } from '../../components/forms/ModernSelect'
+import { RecordLifecycleActions } from '../../components/tables/RecordLifecycleActions'
+import { DataTable } from '../../components/tables/DataTable'
 import { ErrorAlert, PageHeader, Panel, PrimaryButton, SecondaryButton, SuccessAlert } from '../../components/OperationalUI'
 import { useAuth } from '../../context/AuthContext'
 
@@ -12,7 +14,6 @@ interface Room { id: number; name: string; is_active: boolean }
 interface Target { id: number; name: string }
 const tabs: [Tab, string][] = [['emergency-visits', 'الطوارئ'], ['surgery-bookings', 'الجراحة'], ['imaging-reports', 'الأشعة'], ['care-referrals', 'الإحالات']]
 const labels: Record<string, string> = { waiting: 'انتظار', in_care: 'قيد الرعاية', admitted: 'تنويم', closed: 'مغلق', scheduled: 'مجدول', in_progress: 'جارٍ', completed: 'مكتمل', cancelled: 'ملغى', draft: 'مسودة', final: 'معتمد', requested: 'مطلوبة', accepted: 'مقبولة', rejected: 'مرفوضة', immediate: 'فوري', urgent: 'عاجل', standard: 'اعتيادي' }
-const input = 'h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm'
 const base = '/api/operations/'
 
 export function CareServicesPage() {
@@ -110,7 +111,7 @@ export function CareServicesPage() {
           <input className={input} placeholder="أرقام أعضاء الفريق مفصولة بفواصل" value={form.team} onChange={(e) => setForm({ ...form, team: e.target.value })} />
         </>}
         {tab === 'care-referrals' && <>
-          <input className={input} placeholder="البحث عن منشأة" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <SearchInput placeholder="البحث عن منشأة" value={search} onChange={(e) => setSearch(e.target.value)} />
           <ModernSelect className={input} required value={form.target} onChange={(e) => setForm({ ...form, target: e.target.value })}><option value="">المنشأة المستقبلة</option>{targets.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</ModernSelect>
         </>}
         {['imaging-reports', 'care-referrals'].includes(tab) && <textarea className={input + ' min-h-20'} required placeholder={tab === 'imaging-reports' ? 'نص التقرير' : 'سبب الإحالة'} value={form.text} onChange={(e) => setForm({ ...form, text: e.target.value })} />}

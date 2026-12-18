@@ -1,14 +1,15 @@
+import { SearchInput } from '../../components/forms/SearchInput'
 import { useEffect, useState, type FormEvent } from 'react'
-import { Check, Image as ImageIcon, Printer, Search, UserRound, UserRoundPlus } from 'lucide-react'
+import { Check, Image as ImageIcon, Printer, UserRound, UserRoundPlus } from 'lucide-react'
 import { apiClient, getApiErrorMessage } from '../../api/client'
-import { ModernSelect } from '../../components/ModernSelect'
+import { ModernSelect } from '../../components/forms/ModernSelect'
 import { ErrorAlert, Modal, PageHeader, Panel, PrimaryButton, SecondaryButton, SuccessAlert } from '../../components/OperationalUI'
-import { HealthCardPrintDialog } from '../../components/HealthCardPrintDialog'
-import { DataTable, type TableSort } from '../../components/DataTable'
-import { TablePagination, useTablePageSize } from '../../components/TablePagination'
-import { PatientIdentityDialog } from '../../components/PatientIdentityDialog'
-import { TableAction } from '../../components/TableAction'
-import type { HealthCardData } from '../../components/HealthIdentityCards'
+import { HealthCardPrintDialog } from '../../components/patients/HealthCardPrintDialog'
+import { DataTable, type TableSort } from '../../components/tables/DataTable'
+import { TablePagination, useTablePageSize } from '../../components/tables/TablePagination'
+import { PatientIdentityDialog } from '../../components/patients/PatientIdentityDialog'
+import { TableAction } from '../../components/tables/TableAction'
+import type { HealthCardData } from '../../components/patients/HealthIdentityCards'
 import { useAuth } from '../../context/AuthContext'
 
 interface Identity {
@@ -241,10 +242,8 @@ export function MinistryRegistryPage() {
     {error && !formOpen && !linkPatient && !accountPatient && <ErrorAlert>{error}</ErrorAlert>}
     {success && <SuccessAlert>{success}</SuccessAlert>}
     {canView && <Panel title="البحث في الهويات المصرّح بها">
-      <div className="relative"><Search className="absolute right-3 top-3 text-slate-400" size={17} />
-        <input aria-label="البحث في الهويات" value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); setError('') }}
-          placeholder="الاسم أو الرقم الوطني أو الهاتف" className="h-11 w-full rounded-xl border pe-10 ps-3" />
-      </div>
+      <SearchInput aria-label="البحث في الهويات" value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); setError('') }}
+          placeholder="الاسم أو الرقم الوطني أو الهاتف"  />
       {(pagePatients.length > 0 || selectedPatients.length > 0) && <div className="mt-4 flex flex-wrap items-center gap-3">
         {pagePatients.length > 0 && <SecondaryButton onClick={togglePage}>{pageSelected ? 'إلغاء تحديد الصفحة' : 'تحديد هويات الصفحة'}</SecondaryButton>}
         {selectedPatients.length > 0 && <>

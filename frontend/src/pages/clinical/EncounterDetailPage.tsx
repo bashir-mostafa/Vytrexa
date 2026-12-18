@@ -1,11 +1,13 @@
-import { AIServiceStatus } from '../../components/AIServiceStatus'
-import { ModernSelect } from '../../components/ModernSelect'
+import { TextField } from '../../components/forms/TextField'
+import { SearchInput } from '../../components/forms/SearchInput'
+import { AIServiceStatus } from '../../components/layout/AIServiceStatus'
+import { ModernSelect } from '../../components/forms/ModernSelect'
 import { Activity, Ban, BrainCircuit, ClipboardList, FilePlus2, FlaskConical, Pencil, Pill, Save, Trash2 } from 'lucide-react'
 import axios from 'axios'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { apiClient, getApiErrorMessage } from '../../api/client'
-import { AccessGatePrompt } from '../../components/PatientAccessActions'
+import { AccessGatePrompt } from '../../components/patients/PatientAccessActions'
 import {
   ConfirmationDialog,
   EmptyState,
@@ -567,7 +569,7 @@ export function EncounterDetailPage() {
               {vitalFields.map(([key, label, placeholder]) => (
                 <label key={key} className="block">
                   <span className="mb-1.5 block text-sm font-semibold text-slate-700">{label}</span>
-                  <input disabled={!canEditRecords} value={vitals[key] ?? ''} onChange={(event) => setVitals({ ...vitals, [key]: event.target.value })} placeholder={placeholder} className="h-10 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-teal-500 focus:ring-4 focus:ring-teal-500/10 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500" />
+                  <input disabled={!canEditRecords} value={vitals[key] ?? ''} onChange={(event) => setVitals({ ...vitals, [key]: event.target.value })} placeholder={placeholder} className="form-control outline-none focus:border-teal-500 focus:ring-4 focus:ring-teal-500/10 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500" />
                 </label>
               ))}
             </div>
@@ -585,7 +587,7 @@ export function EncounterDetailPage() {
                   } else {
                     setStatus(nextStatus)
                   }
-                }} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500">
+                }} className="form-control disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500">
                   {!encounter.appointment && <option value="scheduled">مجدولة</option>}
                   <option value="in_progress">قيد التنفيذ</option>
                   <option value="completed">مكتملة</option>
@@ -605,8 +607,8 @@ export function EncounterDetailPage() {
           {canCreate && canEditRecords && (
             <Panel title="إضافة تشخيص" description="استخدم رمز ICD-10 صحيحًا للتشخيص.">
               <form className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" onSubmit={(event) => void addDiagnosis(event)}>
-                <FormInput label="رمز ICD-10" required value={diagnosisForm.icd10_code} onChange={(value) => setDiagnosisForm({ ...diagnosisForm, icd10_code: value })} placeholder="مثال: J06.9" />
-                <FormInput label="الوصف" required value={diagnosisForm.description} onChange={(value) => setDiagnosisForm({ ...diagnosisForm, description: value })} placeholder="وصف التشخيص" />
+                <TextField label="رمز ICD-10" required value={diagnosisForm.icd10_code} onChange={(value) => setDiagnosisForm({ ...diagnosisForm, icd10_code: value })} placeholder="مثال: J06.9" />
+                <TextField label="الوصف" required value={diagnosisForm.description} onChange={(value) => setDiagnosisForm({ ...diagnosisForm, description: value })} placeholder="وصف التشخيص" />
                 <FormSelect label="نوع التشخيص" value={diagnosisForm.diagnosis_type} onChange={(value) => setDiagnosisForm({ ...diagnosisForm, diagnosis_type: value })} options={ [['primary','أساسي'], ['secondary','ثانوي'], ['differential','تفريقي']] } />
                 <div className="flex items-end"><PrimaryButton type="submit" disabled={isSaving}><FilePlus2 size={15} />إضافة تشخيص</PrimaryButton></div>
               </form>
@@ -635,12 +637,12 @@ export function EncounterDetailPage() {
           {canCreate && canEditRecords && (
             <Panel title="إصدار وصفة طبية">
               <form className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" onSubmit={(event) => void addPrescription(event)}>
-                <FormInput label="الدواء" required value={prescriptionForm.medication_name} onChange={(value) => setPrescriptionForm({ ...prescriptionForm, medication_name: value })} placeholder="اسم الدواء" />
-                <FormInput label="الجرعة" required value={prescriptionForm.dosage} onChange={(value) => setPrescriptionForm({ ...prescriptionForm, dosage: value })} placeholder="مثال: 500 mg" />
-                <FormInput label="معدل الاستخدام" required value={prescriptionForm.frequency} onChange={(value) => setPrescriptionForm({ ...prescriptionForm, frequency: value })} placeholder="مثال: مرتين يوميًا" />
-                <FormInput label="المدة (بالأيام)" type="number" min="1" required value={prescriptionForm.duration_days} onChange={(value) => setPrescriptionForm({ ...prescriptionForm, duration_days: value })} placeholder="7" />
-                <FormInput label="الكمية الإجمالية للصرف" type="number" min="1" required value={prescriptionForm.quantity_prescribed} onChange={(value) => setPrescriptionForm({ ...prescriptionForm, quantity_prescribed: value })} />
-                <FormInput label="التعليمات" value={prescriptionForm.instructions} onChange={(value) => setPrescriptionForm({ ...prescriptionForm, instructions: value })} placeholder="تعليمات إضافية (اختياري)" />
+                <TextField label="الدواء" required value={prescriptionForm.medication_name} onChange={(value) => setPrescriptionForm({ ...prescriptionForm, medication_name: value })} placeholder="اسم الدواء" />
+                <TextField label="الجرعة" required value={prescriptionForm.dosage} onChange={(value) => setPrescriptionForm({ ...prescriptionForm, dosage: value })} placeholder="مثال: 500 mg" />
+                <TextField label="معدل الاستخدام" required value={prescriptionForm.frequency} onChange={(value) => setPrescriptionForm({ ...prescriptionForm, frequency: value })} placeholder="مثال: مرتين يوميًا" />
+                <TextField label="المدة (بالأيام)" type="number" min="1" required value={prescriptionForm.duration_days} onChange={(value) => setPrescriptionForm({ ...prescriptionForm, duration_days: value })} placeholder="7" />
+                <TextField label="الكمية الإجمالية للصرف" type="number" min="1" required value={prescriptionForm.quantity_prescribed} onChange={(value) => setPrescriptionForm({ ...prescriptionForm, quantity_prescribed: value })} />
+                <TextField label="التعليمات" value={prescriptionForm.instructions} onChange={(value) => setPrescriptionForm({ ...prescriptionForm, instructions: value })} placeholder="تعليمات إضافية (اختياري)" />
                 <div className="flex items-end"><PrimaryButton type="submit" disabled={isSaving}><Pill size={15} />إصدار الوصفة</PrimaryButton></div>
               </form>
             </Panel>
@@ -672,10 +674,10 @@ export function EncounterDetailPage() {
             <Panel title="إنشاء طلب مختبر أو تصوير" description="يتطلب طلب المختبر رمز LOINC.">
               <form className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" onSubmit={(event) => void addOrder(event)}>
                 <FormSelect label="نوع الطلب" value={orderForm.order_type} onChange={(value) => setOrderForm({ ...orderForm, order_type: value })} options={[['lab', 'مختبر'], ['radiology', 'أشعة'], ['procedure', 'إجراء']]} />
-                <FormInput label="الفحص / الإجراء" required value={orderForm.test_name} onChange={(value) => setOrderForm({ ...orderForm, test_name: value })} placeholder="اسم الطلب" />
-                <FormInput label={`رمز LOINC${orderForm.order_type === 'lab' ? ' (مطلوب)' : ''}`} required={orderForm.order_type === 'lab'} value={orderForm.loinc_code} onChange={(value) => setOrderForm({ ...orderForm, loinc_code: value })} placeholder="مثال: 24323-8" />
+                <TextField label="الفحص / الإجراء" required value={orderForm.test_name} onChange={(value) => setOrderForm({ ...orderForm, test_name: value })} placeholder="اسم الطلب" />
+                <TextField label={`رمز LOINC${orderForm.order_type === 'lab' ? ' (مطلوب)' : ''}`} required={orderForm.order_type === 'lab'} value={orderForm.loinc_code} onChange={(value) => setOrderForm({ ...orderForm, loinc_code: value })} placeholder="مثال: 24323-8" />
                 <FormSelect label="الأولوية" value={orderForm.priority} onChange={(value) => setOrderForm({ ...orderForm, priority: value })} options={[['routine', 'اعتيادي'], ['urgent', 'عاجل'], ['stat', 'فوري']]} />
-                <FormInput label="ملاحظات" value={orderForm.notes} onChange={(value) => setOrderForm({ ...orderForm, notes: value })} placeholder="تعليمات إضافية (اختياري)" />
+                <TextField label="ملاحظات" value={orderForm.notes} onChange={(value) => setOrderForm({ ...orderForm, notes: value })} placeholder="تعليمات إضافية (اختياري)" />
                 <div className="flex items-end"><PrimaryButton type="submit" disabled={isSaving}><FlaskConical size={15} />إنشاء طلب</PrimaryButton></div>
               </form>
             </Panel>
@@ -767,28 +769,28 @@ export function EncounterDetailPage() {
           <form className="grid gap-4 sm:grid-cols-2" onSubmit={(event) => void saveClinicalRecord(event)}>
             {editingRecord.kind === 'diagnosis' && (
               <>
-                <FormInput label="رمز ICD-10" required value={recordEditForm.icd10_code} onChange={(value) => setRecordEditForm({ ...recordEditForm, icd10_code: value })} />
-                <FormInput label="الوصف" required value={recordEditForm.description} onChange={(value) => setRecordEditForm({ ...recordEditForm, description: value })} />
+                <TextField label="رمز ICD-10" required value={recordEditForm.icd10_code} onChange={(value) => setRecordEditForm({ ...recordEditForm, icd10_code: value })} />
+                <TextField label="الوصف" required value={recordEditForm.description} onChange={(value) => setRecordEditForm({ ...recordEditForm, description: value })} />
                 <FormSelect label="نوع التشخيص" value={recordEditForm.diagnosis_type} onChange={(value) => setRecordEditForm({ ...recordEditForm, diagnosis_type: value })} options={[['primary', 'أساسي'], ['secondary', 'ثانوي'], ['differential', 'تفريقي']]} />
               </>
             )}
             {editingRecord.kind === 'prescription' && (
               <>
-                <FormInput label="الدواء" required value={recordEditForm.medication_name} onChange={(value) => setRecordEditForm({ ...recordEditForm, medication_name: value })} />
-                <FormInput label="الجرعة" required value={recordEditForm.dosage} onChange={(value) => setRecordEditForm({ ...recordEditForm, dosage: value })} />
-                <FormInput label="معدل الاستخدام" required value={recordEditForm.frequency} onChange={(value) => setRecordEditForm({ ...recordEditForm, frequency: value })} />
-                <FormInput label="المدة (بالأيام)" required type="number" min="1" value={recordEditForm.duration_days} onChange={(value) => setRecordEditForm({ ...recordEditForm, duration_days: value })} />
-                <FormInput label="الكمية الإجمالية للصرف" required type="number" min="1" value={recordEditForm.quantity_prescribed} onChange={(value) => setRecordEditForm({ ...recordEditForm, quantity_prescribed: value })} />
-                <FormInput label="التعليمات" value={recordEditForm.instructions} onChange={(value) => setRecordEditForm({ ...recordEditForm, instructions: value })} />
+                <TextField label="الدواء" required value={recordEditForm.medication_name} onChange={(value) => setRecordEditForm({ ...recordEditForm, medication_name: value })} />
+                <TextField label="الجرعة" required value={recordEditForm.dosage} onChange={(value) => setRecordEditForm({ ...recordEditForm, dosage: value })} />
+                <TextField label="معدل الاستخدام" required value={recordEditForm.frequency} onChange={(value) => setRecordEditForm({ ...recordEditForm, frequency: value })} />
+                <TextField label="المدة (بالأيام)" required type="number" min="1" value={recordEditForm.duration_days} onChange={(value) => setRecordEditForm({ ...recordEditForm, duration_days: value })} />
+                <TextField label="الكمية الإجمالية للصرف" required type="number" min="1" value={recordEditForm.quantity_prescribed} onChange={(value) => setRecordEditForm({ ...recordEditForm, quantity_prescribed: value })} />
+                <TextField label="التعليمات" value={recordEditForm.instructions} onChange={(value) => setRecordEditForm({ ...recordEditForm, instructions: value })} />
               </>
             )}
             {editingRecord.kind === 'order' && (
               <>
                 <FormSelect label="نوع الطلب" value={recordEditForm.order_type} onChange={(value) => setRecordEditForm({ ...recordEditForm, order_type: value })} options={[['lab', 'مختبر'], ['radiology', 'أشعة'], ['procedure', 'إجراء']]} />
-                <FormInput label="الفحص / الإجراء" required value={recordEditForm.test_name} onChange={(value) => setRecordEditForm({ ...recordEditForm, test_name: value })} />
-                <FormInput label="رمز LOINC" value={recordEditForm.loinc_code} onChange={(value) => setRecordEditForm({ ...recordEditForm, loinc_code: value })} />
+                <TextField label="الفحص / الإجراء" required value={recordEditForm.test_name} onChange={(value) => setRecordEditForm({ ...recordEditForm, test_name: value })} />
+                <TextField label="رمز LOINC" value={recordEditForm.loinc_code} onChange={(value) => setRecordEditForm({ ...recordEditForm, loinc_code: value })} />
                 <FormSelect label="الأولوية" value={recordEditForm.priority} onChange={(value) => setRecordEditForm({ ...recordEditForm, priority: value })} options={[['routine', 'اعتيادي'], ['urgent', 'عاجل'], ['stat', 'فوري']]} />
-                <FormInput label="ملاحظات" value={recordEditForm.notes} onChange={(value) => setRecordEditForm({ ...recordEditForm, notes: value })} />
+                <TextField label="ملاحظات" value={recordEditForm.notes} onChange={(value) => setRecordEditForm({ ...recordEditForm, notes: value })} />
               </>
             )}
             {actionError && <div className="sm:col-span-2"><ErrorAlert>{actionError}</ErrorAlert></div>}
@@ -802,7 +804,7 @@ export function EncounterDetailPage() {
       {quantityPrescription && <Modal title="تحديد كمية الوصفة" onClose={() => { if (!isSaving) setQuantityPrescription(null) }}>
         <form className="space-y-4" onSubmit={(event) => void saveLegacyQuantity(event)}>
           <p className="text-sm text-slate-600">{quantityPrescription.medication_name} · أدخل الكمية الإجمالية المعتمدة للصرف.</p>
-          <FormInput label="الكمية الإجمالية" type="number" min="1" required value={legacyQuantity} onChange={setLegacyQuantity} />
+          <TextField label="الكمية الإجمالية" type="number" min="1" required value={legacyQuantity} onChange={setLegacyQuantity} />
           {actionError && <ErrorAlert>{actionError}</ErrorAlert>}
           <PrimaryButton type="submit" disabled={isSaving}>حفظ الكمية</PrimaryButton>
         </form>
@@ -810,8 +812,8 @@ export function EncounterDetailPage() {
       {routingPrescription && <Modal title="توجيه الوصفة للصيدلية" onClose={() => { if (!isSaving) setRoutingPrescription(null) }}>
         <form className="space-y-4" onSubmit={(event) => void routePharmacy(event)}>
           <p className="text-sm text-slate-600">{routingPrescription.medication_name} · اختر صيدلية واحدة لاستلام الوصفة بعد توفر إذن المريض.</p>
-          <FormInput label="البحث عن صيدلية" value={labSearch} onChange={(value) => { setLabSearch(value); void findPharmacies(value) }} />
-          <ModernSelect required value={labTarget} onChange={(event) => setLabTarget(event.target.value)} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
+          <label className="block"><span className="mb-1.5 block text-sm font-semibold text-slate-700">البحث عن صيدلية</span><SearchInput placeholder="البحث عن صيدلية" value={labSearch} onChange={(event) => {const value=event.target.value; setLabSearch(value); void findPharmacies(value)}} /></label>
+          <ModernSelect required value={labTarget} onChange={(event) => setLabTarget(event.target.value)} className="form-control">
             <option value="">اختر الصيدلية</option>
             {labOptions.map((item) => <option key={item.id} value={item.id}>{item.name}{item.governorate ? ` · ${item.governorate}` : ''}</option>)}
           </ModernSelect>
@@ -823,7 +825,7 @@ export function EncounterDetailPage() {
         <form className="space-y-4" onSubmit={(event) => void routeLab(event)}>
           <p className="text-sm text-slate-600">{routingOrder.test_name} · اختر منشأة واحدة لاستلام الطلب.</p>
           <div className="flex gap-2">
-            <input value={labSearch} onChange={(event) => setLabSearch(event.target.value)} placeholder="ابحث عن المختبر" className="min-w-0 flex-1 rounded-xl border px-3" />
+            <SearchInput value={labSearch} onChange={(event) => setLabSearch(event.target.value)} placeholder="ابحث عن المختبر" className="flex-1" />
             <SecondaryButton onClick={() => void findLabs(labSearch)}>بحث</SecondaryButton>
           </div>
           <ModernSelect required value={labTarget} onChange={(event) => setLabTarget(event.target.value)}>
@@ -869,31 +871,6 @@ function ShieldIcon() {
   return <span aria-hidden="true" className="inline-flex h-2 w-2 rounded-full bg-emerald-500" />
 }
 
-function FormInput({
-  label,
-  value,
-  onChange,
-  placeholder,
-  type = 'text',
-  required = false,
-  min,
-}: {
-  label: string
-  value: string
-  onChange: (value: string) => void
-  placeholder?: string
-  type?: string
-  required?: boolean
-  min?: string
-}) {
-  return (
-    <label className="block">
-      <span className="mb-1.5 block text-sm font-semibold text-slate-700">{label}</span>
-      <input type={type} min={min} required={required} value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} className="h-10 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-teal-500 focus:ring-4 focus:ring-teal-500/10" />
-    </label>
-  )
-}
-
 function FormSelect({
   label,
   value,
@@ -908,7 +885,7 @@ function FormSelect({
   return (
     <label className="block">
       <span className="mb-1.5 block text-sm font-semibold text-slate-700">{label}</span>
-      <ModernSelect value={value} onChange={(event) => onChange(event.target.value)} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:border-teal-500 focus:ring-4 focus:ring-teal-500/10">
+      <ModernSelect value={value} onChange={(event) => onChange(event.target.value)} className="form-control outline-none focus:border-teal-500 focus:ring-4 focus:ring-teal-500/10">
         {options.map(([optionValue, optionLabel]) => <option key={optionValue} value={optionValue}>{optionLabel}</option>)}
       </ModernSelect>
     </label>

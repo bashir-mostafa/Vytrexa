@@ -4,7 +4,7 @@ import { BrowserRouter } from 'react-router-dom'
 import './index.css'
 import App from './App.tsx'
 import { AuthProvider } from './context/AuthContext'
-import { ToastViewport } from './components/ToastViewport'
+import { ToastViewport } from './components/feedback/ToastViewport'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

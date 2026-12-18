@@ -1,10 +1,11 @@
-import { TablePagination, useTablePageSize } from '../../components/TablePagination'
+import { SearchInput } from '../../components/forms/SearchInput'
+import { TablePagination, useTablePageSize } from '../../components/tables/TablePagination'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { CalendarDays, Clock3, Plus, RefreshCw, Search } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { apiClient, getApiErrorMessage } from '../../api/client'
-import { ModernSelect } from '../../components/ModernSelect'
-import { PatientLookup } from '../../components/PatientLookup'
+import { ModernSelect } from '../../components/forms/ModernSelect'
+import { PatientLookup } from '../../components/patients/PatientLookup'
 import { ErrorAlert, Modal, PageHeader, PrimaryButton, SecondaryButton, StatusBadge, SuccessAlert } from '../../components/OperationalUI'
 import { useAuth } from '../../context/AuthContext'
 import type { MasterPatient } from '../../types/patients'
@@ -209,7 +210,7 @@ export function ReceptionPage() {
       </label>
       <label className="text-sm font-semibold">بحث
         <span className="mt-1 flex gap-2">
-          <input value={input} onChange={(event) => setInput(event.target.value)} placeholder="المريض أو رقم الانتظار" className="h-11 min-w-0 flex-1 rounded-xl border border-slate-200 px-3 font-normal" />
+          <SearchInput value={input} onChange={(event) => setInput(event.target.value)} placeholder="المريض أو رقم الانتظار" className="flex-1" />
           <button type="submit" className="rounded-xl bg-teal-700 px-3 text-white" aria-label="بحث"><Search size={17} /></button>
         </span>
       </label>

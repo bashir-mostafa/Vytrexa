@@ -1,23 +1,31 @@
-import { DataTable } from '../../components/DataTable'
-import { ModernSelect } from '../../components/ModernSelect'
-import { Plus, ScanLine, Search, ShieldCheck, UserRound, UsersRound } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { SearchInput } from '../../components/forms/SearchInput'
+import { usePatientDirectory } from './usePatientDirectory'
+import { TextField } from '../../components/forms/TextField'
+import { DataTable } from '../../components/tables/DataTable'
+import { ModernSelect } from '../../components/forms/ModernSelect'
+import { Plus, ScanLine, ShieldCheck, UserRound, UsersRound } from 'lucide-react'
+import { useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { apiClient, getApiErrorMessage } from '../../api/client'
-import { ConfirmationDialog, Modal, PageHeader, Panel, PrimaryButton, SecondaryButton, StatusBadge, ErrorAlert, EmptyState } from '../../components/OperationalUI'
-import { PatientLookup } from '../../components/PatientLookup'
-import { FacilityIdentityRequests } from '../../components/FacilityIdentityRequests'
-import { EmergencyCardScanner } from '../../components/EmergencyCardScanner'
-import { PatientIdentityDialog } from '../../components/PatientIdentityDialog'
-import { TableAction } from '../../components/TableAction'
+import {
+  ConfirmationDialog,
+  Modal,
+  PageHeader,
+  Panel,
+  PrimaryButton,
+  SecondaryButton,
+  StatusBadge,
+  ErrorAlert,
+  EmptyState,
+} from '../../components/OperationalUI'
+import { PatientLookup } from '../../components/patients/PatientLookup'
+import { FacilityIdentityRequests } from '../../components/patients/FacilityIdentityRequests'
+import { EmergencyCardScanner } from '../../components/patients/EmergencyCardScanner'
+import { PatientIdentityDialog } from '../../components/patients/PatientIdentityDialog'
+import { TableAction } from '../../components/tables/TableAction'
 import { useAuth } from '../../context/AuthContext'
 import type { MasterPatient, MatchCandidate, PatientLink } from '../../types/patients'
 import { formatDate } from '../../utils/format'
-
-interface PatientRow {
-  link: PatientLink
-  patient: MasterPatient
-}
 
 type DirectoryTab = 'patients' | 'matches'
 type RegistrationMode = 'new' | 'existing'
@@ -45,20 +53,16 @@ const initialForm = {
 }
 
 function splitList(value: string): string[] {
-  return value.split(',').map((item) => item.trim()).filter(Boolean)
+  return value
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean)
 }
 
 export function PatientsDirectoryPage() {
   const { hasPermission, activeOrganization } = useAuth()
-  const [rows, setRows] = useState<PatientRow[]>([])
-  const [candidates, setCandidates] = useState<MatchCandidate[]>([])
   const [tab, setTab] = useState<DirectoryTab>('patients')
   const [search, setSearch] = useState('')
-  const [isLoading, setIsLoading] = useState(true)
-  const [isLoadingMatches, setIsLoadingMatches] = useState(false)
-  const [matchesLoaded, setMatchesLoaded] = useState(false)
-  const [error, setError] = useState('')
-  const [matchError, setMatchError] = useState('')
   const [showRegistration, setShowRegistration] = useState(false)
   const [showScanner, setShowScanner] = useState(false)
   const [identityPatientId, setIdentityPatientId] = useState<number | null>(null)
@@ -74,77 +78,30 @@ export function PatientsDirectoryPage() {
     reject?: boolean
   } | null>(null)
 
-  const canCreateAndLink =
-    hasPermission('patients.create') && hasPermission('patients.manage')
+  const canCreateAndLink = hasPermission('patients.create') && hasPermission('patients.manage')
   const canLink = hasPermission('patients.manage')
   const canResolveMatches = hasPermission('patients.matches.resolve')
 
-  const loadPatients = useCallback(async () => {
-    setIsLoading(true)
-    setError('')
-    try {
-      const linksResponse = await apiClient.get<PatientLink[]>('/api/patients/links/')
-      const loadedRows = linksResponse.data.map((link) => ({
-        link,
-        patient: link.patient_summary,
-      }))
-      setRows(loadedRows)
-    } catch (loadError) {
-      setError(getApiErrorMessage(loadError))
-    } finally {
-      setIsLoading(false)
-    }
-  }, [])
-
-  const loadMatches = useCallback(async () => {
-    setIsLoadingMatches(true)
-    setMatchError('')
-    try {
-      const uniquePatientIds = [...new Set(rows.map(({ patient }) => patient.id))]
-      const collected: MatchCandidate[] = []
-      for (let index = 0; index < uniquePatientIds.length; index += 6) {
-        const batch = uniquePatientIds.slice(index, index + 6)
-        const responses = await Promise.all(
-          batch.map((patientId) =>
-            apiClient.get<MatchCandidate[]>(
-              `/api/patients/master-patients/${patientId}/candidates/`,
-            ),
-          ),
-        )
-        collected.push(...responses.flatMap((response) => response.data))
-      }
-      const uniqueCandidates = new Map<number, MatchCandidate>()
-      for (const candidate of collected) uniqueCandidates.set(candidate.id, candidate)
-      setCandidates([...uniqueCandidates.values()])
-      setMatchesLoaded(true)
-    } catch (loadError) {
-      setMatchError(getApiErrorMessage(loadError))
-    } finally {
-      setIsLoadingMatches(false)
-    }
-  }, [rows])
-
-  useEffect(() => {
-    void loadPatients()
-  }, [loadPatients])
-
-  useEffect(() => {
-    if (tab === 'matches' && !matchesLoaded && rows.length > 0) {
-      void loadMatches()
-    }
-  }, [loadMatches, matchesLoaded, rows.length, tab])
-
+  const {
+    rows,
+    candidates,
+    setCandidates,
+    isLoading,
+    isLoadingMatches,
+    setMatchesLoaded,
+    error,
+    matchError,
+    setMatchError,
+    loadPatients,
+    loadMatches,
+  } = usePatientDirectory(tab === 'matches')
   const filteredRows = useMemo(() => {
     const needle = search.trim().toLocaleLowerCase()
     if (!needle) return rows
     return rows.filter(({ link, patient }) =>
-      [
-        patient.full_name,
-        patient.vytrexa_uid ?? '',
-        patient.phone,
-        link.local_mrn,
-        String(patient.id),
-      ].some((value) => value.toLocaleLowerCase().includes(needle)),
+      [patient.full_name, patient.vytrexa_uid ?? '', patient.phone, link.local_mrn, String(patient.id)].some(
+        (value) => value.toLocaleLowerCase().includes(needle),
+      ),
     )
   }, [rows, search])
 
@@ -226,9 +183,7 @@ export function PatientsDirectoryPage() {
         `/api/patients/match-candidates/${candidate.id}/confirm/`,
         { canonical_patient_id: canonicalPatientId },
       )
-      setCandidates((previous) =>
-        previous.map((item) => item.id === candidate.id ? response.data : item),
-      )
+      setCandidates((previous) => previous.map((item) => (item.id === candidate.id ? response.data : item)))
       setPendingMatchAction(null)
       setMatchesLoaded(true)
       await loadPatients()
@@ -243,9 +198,7 @@ export function PatientsDirectoryPage() {
         `/api/patients/match-candidates/${candidate.id}/reject/`,
         {},
       )
-      setCandidates((previous) =>
-        previous.map((item) => item.id === candidate.id ? response.data : item),
-      )
+      setCandidates((previous) => previous.map((item) => (item.id === candidate.id ? response.data : item)))
       setPendingMatchAction(null)
     } catch (resolveError) {
       setMatchError(getApiErrorMessage(resolveError))
@@ -260,24 +213,42 @@ export function PatientsDirectoryPage() {
         eyebrow="هوية المريض"
         title="المرضى والموافقات"
         description="ابحث عن المرضى المرتبطين بهذه المنشأة، وأدر أرقام الملفات الطبية المحلية، وراجع الهويات المحتمل تكرارها."
-        action={canCreateAndLink || canLink ? (
-          <PrimaryButton onClick={() => {
-            setRegistrationError('')
-            setCreatedPatientId(null)
-            setShowRegistration(true)
-          }}>
-            <Plus size={17} />
-            إضافة مريض
-          </PrimaryButton>
-        ) : undefined}
+        action={
+          canCreateAndLink || canLink ? (
+            <PrimaryButton
+              onClick={() => {
+                setRegistrationError('')
+                setCreatedPatientId(null)
+                setShowRegistration(true)
+              }}
+            >
+              <Plus size={17} />
+              إضافة مريض
+            </PrimaryButton>
+          ) : undefined
+        }
       />
 
-      {hasPermission('patients.emergency_card.scan') && <SecondaryButton onClick={() => setShowScanner(true)}>
-        <ScanLine size={16} />مسح بطاقة الطوارئ
-      </SecondaryButton>}
+      {hasPermission('patients.emergency_card.scan') && (
+        <SecondaryButton onClick={() => setShowScanner(true)}>
+          <ScanLine size={16} />
+          مسح بطاقة الطوارئ
+        </SecondaryButton>
+      )}
       {showScanner && <EmergencyCardScanner onClose={() => setShowScanner(false)} />}
-      {identityPatientId !== null && <PatientIdentityDialog patientId={identityPatientId} source="facility" onClose={() => setIdentityPatientId(null)} />}
-      {canLink && <FacilityIdentityRequests organizationId={activeOrganization?.id ?? null} onLinked={() => void loadPatients()} />}
+      {identityPatientId !== null && (
+        <PatientIdentityDialog
+          patientId={identityPatientId}
+          source="facility"
+          onClose={() => setIdentityPatientId(null)}
+        />
+      )}
+      {canLink && (
+        <FacilityIdentityRequests
+          organizationId={activeOrganization?.id ?? null}
+          onLinked={() => void loadPatients()}
+        />
+      )}
 
       <div className="flex flex-wrap gap-2 border-b border-slate-200">
         <button
@@ -285,14 +256,22 @@ export function PatientsDirectoryPage() {
           onClick={() => setTab('patients')}
           className={`border-b-2 px-4 py-3 text-sm font-semibold transition ${tab === 'patients' ? 'border-teal-700 text-teal-800' : 'border-transparent text-slate-500 hover:text-slate-800'}`}
         >
-          <span className="inline-flex items-center gap-2"><UsersRound size={16} /> مرضى المنشأة <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs">{rows.length}</span></span>
+          <span className="inline-flex items-center gap-2">
+            <UsersRound size={16} /> مرضى المنشأة{' '}
+            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs">{rows.length}</span>
+          </span>
         </button>
         <button
           type="button"
           onClick={() => setTab('matches')}
           className={`border-b-2 px-4 py-3 text-sm font-semibold transition ${tab === 'matches' ? 'border-teal-700 text-teal-800' : 'border-transparent text-slate-500 hover:text-slate-800'}`}
         >
-          <span className="inline-flex items-center gap-2"><ShieldCheck size={16} /> مراجعة التكرار <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900">{pendingCandidates.length}</span></span>
+          <span className="inline-flex items-center gap-2">
+            <ShieldCheck size={16} /> مراجعة التكرار{' '}
+            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900">
+              {pendingCandidates.length}
+            </span>
+          </span>
         </button>
       </div>
 
@@ -302,12 +281,12 @@ export function PatientsDirectoryPage() {
           description="تُعرض هنا هويات المرضى المرتبطة بالمنشأة النشطة فقط."
         >
           <div className="relative mb-5 max-w-md">
-            <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400" size={17} aria-hidden="true" />
-            <input
+
+            <SearchInput
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="ابحث بالاسم أو UID أو الهاتف أو MRN المحلي"
-              className="h-11 w-full rounded-xl border border-slate-200 bg-white ps-10 pe-4 text-sm outline-none focus:border-teal-500 focus:ring-4 focus:ring-teal-500/10"
+
               aria-label="البحث بين المرضى المرتبطين"
             />
           </div>
@@ -317,7 +296,11 @@ export function PatientsDirectoryPage() {
           ) : filteredRows.length === 0 ? (
             <EmptyState
               title={search ? 'لا يوجد مرضى مطابقون للبحث' : 'لا يوجد مرضى مرتبطون بعد'}
-              description={search ? 'جرّب اسمًا أو UID أو رقم هاتف أو MRN محليًا آخر.' : 'أضف هوية مريض جديدة أو اربط سجلًا موجودًا للبدء.'}
+              description={
+                search
+                  ? 'جرّب اسمًا أو UID أو رقم هاتف أو MRN محليًا آخر.'
+                  : 'أضف هوية مريض جديدة أو اربط سجلًا موجودًا للبدء.'
+              }
             />
           ) : (
             <div className="overflow-x-auto">
@@ -329,7 +312,9 @@ export function PatientsDirectoryPage() {
                     <th className="px-3 py-3">تاريخ الميلاد</th>
                     <th className="px-3 py-3">فصيلة الدم</th>
                     <th className="px-3 py-3">تاريخ الربط</th>
-                    <th className="px-3 py-3"><span className="sr-only">فتح الملف</span></th>
+                    <th className="px-3 py-3">
+                      <span className="sr-only">فتح الملف</span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -341,23 +326,41 @@ export function PatientsDirectoryPage() {
                             <UserRound size={18} />
                           </span>
                           <span className="min-w-0">
-                            <span className="block truncate text-sm font-semibold text-slate-900 group-hover:text-teal-800">{patient.full_name}</span>
+                            <span className="block truncate text-sm font-semibold text-slate-900 group-hover:text-teal-800">
+                              {patient.full_name}
+                            </span>
                             <span className="mt-0.5 block truncate text-xs text-slate-500">
-                              {patient.vytrexa_uid ? `UID ${patient.vytrexa_uid}` : `المريض رقم ${patient.id}`}
+                              {patient.vytrexa_uid
+                                ? `UID ${patient.vytrexa_uid}`
+                                : `المريض رقم ${patient.id}`}
                             </span>
                           </span>
                         </Link>
                       </td>
                       <td className="px-3 py-4 text-sm font-medium text-slate-700">{link.local_mrn}</td>
-                      <td data-sort={patient.date_of_birth} className="px-3 py-4 text-sm text-slate-600">{formatDate(patient.date_of_birth)}</td>
+                      <td data-sort={patient.date_of_birth} className="px-3 py-4 text-sm text-slate-600">
+                        {formatDate(patient.date_of_birth)}
+                      </td>
                       <td className="px-3 py-4 text-sm text-slate-600">{patient.blood_type || '—'}</td>
                       <td data-sort={link.created_at} className="px-3 py-4">
-                        {link.is_primary ? <StatusBadge value="primary" /> : <span className="text-sm text-slate-500">{formatDate(link.created_at)}</span>}
+                        {link.is_primary ? (
+                          <StatusBadge value="primary" />
+                        ) : (
+                          <span className="text-sm text-slate-500">{formatDate(link.created_at)}</span>
+                        )}
                       </td>
                       <td className="whitespace-nowrap px-3 py-4 text-end">
                         <div className="flex items-center gap-3">
-                          <TableAction action="view" label={`البيانات الشخصية · ${patient.full_name}`} onClick={() => setIdentityPatientId(patient.id)} />
-                          <TableAction action="open" label={`فتح ملف ${patient.full_name}`} to={`/patients/${patient.id}`} />
+                          <TableAction
+                            action="view"
+                            label={`البيانات الشخصية · ${patient.full_name}`}
+                            onClick={() => setIdentityPatientId(patient.id)}
+                          />
+                          <TableAction
+                            action="open"
+                            label={`فتح ملف ${patient.full_name}`}
+                            to={`/patients/${patient.id}`}
+                          />
                         </div>
                       </td>
                     </tr>
@@ -371,13 +374,26 @@ export function PatientsDirectoryPage() {
         <Panel
           title="الهويات المحتمل تكرارها"
           description="راجع المرشحين الذين تم تحديدهم أثناء تسجيل المرضى. يؤدي تأكيد التطابق إلى دمج هوية في السجل الأساسي المحدد."
-          action={<SecondaryButton disabled={isLoadingMatches} onClick={() => void loadMatches()}>{isLoadingMatches ? 'جارٍ التحديث…' : 'تحديث المرشحين'}</SecondaryButton>}
+          action={
+            <SecondaryButton disabled={isLoadingMatches} onClick={() => void loadMatches()}>
+              {isLoadingMatches ? 'جارٍ التحديث…' : 'تحديث المرشحين'}
+            </SecondaryButton>
+          }
         >
-          {matchError && <div className="mb-4"><ErrorAlert>{matchError}</ErrorAlert></div>}
+          {matchError && (
+            <div className="mb-4">
+              <ErrorAlert>{matchError}</ErrorAlert>
+            </div>
+          )}
           {isLoadingMatches ? (
-            <div className="p-8 text-center text-sm text-slate-500">جارٍ فحص هويات المرضى المرتبطين بحثًا عن تطابقات محتملة…</div>
+            <div className="p-8 text-center text-sm text-slate-500">
+              جارٍ فحص هويات المرضى المرتبطين بحثًا عن تطابقات محتملة…
+            </div>
           ) : candidates.length === 0 ? (
-            <EmptyState title="لا توجد مرشحات تطابق" description="لم يُعثر على هويات مكررة محتملة بين المرضى المرتبطين بهذه المنشأة." />
+            <EmptyState
+              title="لا توجد مرشحات تطابق"
+              description="لم يُعثر على هويات مكررة محتملة بين المرضى المرتبطين بهذه المنشأة."
+            />
           ) : (
             <div className="space-y-3">
               {candidates.map((candidate) => (
@@ -385,23 +401,41 @@ export function PatientsDirectoryPage() {
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
-                        <p className="font-semibold text-slate-900">المريض رقم {candidate.source_patient} ↔ المريض رقم {candidate.target_patient}</p>
+                        <p className="font-semibold text-slate-900">
+                          المريض رقم {candidate.source_patient} ↔ المريض رقم {candidate.target_patient}
+                        </p>
                         <StatusBadge value={candidate.status} />
                       </div>
                       <p className="mt-1 text-sm text-slate-500">
                         نسبة التشابه {(Number(candidate.similarity_score) * 100).toFixed(0)}%
-                        {candidate.match_reasons.length ? ` · أوجه التطابق: ${candidate.match_reasons.map((reason) => matchReasonLabels[reason] ?? 'بيانات المريض').join('، ')}` : ''}
+                        {candidate.match_reasons.length
+                          ? ` · أوجه التطابق: ${candidate.match_reasons.map((reason) => matchReasonLabels[reason] ?? 'بيانات المريض').join('، ')}`
+                          : ''}
                       </p>
                     </div>
                     {candidate.status === 'pending' && canResolveMatches && (
                       <div className="flex flex-wrap gap-2">
-                        <SecondaryButton onClick={() => setPendingMatchAction({ candidate, canonicalPatientId: candidate.target_patient })}>
+                        <SecondaryButton
+                          onClick={() =>
+                            setPendingMatchAction({ candidate, canonicalPatientId: candidate.target_patient })
+                          }
+                        >
                           الإبقاء على رقم {candidate.target_patient}
                         </SecondaryButton>
-                        <SecondaryButton onClick={() => setPendingMatchAction({ candidate, canonicalPatientId: candidate.source_patient })}>
+                        <SecondaryButton
+                          onClick={() =>
+                            setPendingMatchAction({ candidate, canonicalPatientId: candidate.source_patient })
+                          }
+                        >
                           الإبقاء على رقم {candidate.source_patient}
                         </SecondaryButton>
-                        <button type="button" onClick={() => setPendingMatchAction({ candidate, reject: true })} className="rounded-xl px-3 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50">ليس تطابقًا</button>
+                        <button
+                          type="button"
+                          onClick={() => setPendingMatchAction({ candidate, reject: true })}
+                          className="rounded-xl px-3 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50"
+                        >
+                          ليس تطابقًا
+                        </button>
                       </div>
                     )}
                   </div>
@@ -410,21 +444,42 @@ export function PatientsDirectoryPage() {
             </div>
           )}
           {!canResolveMatches && candidates.some((candidate) => candidate.status === 'pending') && (
-            <p className="mt-4 text-xs text-slate-500">يمكنك مراجعة التطابقات المحتملة، لكن حسمها يتطلب صلاحية <code>patients.matches.resolve</code>.</p>
+            <p className="mt-4 text-xs text-slate-500">
+              يمكنك مراجعة التطابقات المحتملة، لكن حسمها يتطلب صلاحية <code>patients.matches.resolve</code>.
+            </p>
           )}
         </Panel>
       )}
 
       {showRegistration && (
-        <Modal title="إضافة مريض إلى هذه المنشأة" onClose={() => {
-          setShowRegistration(false)
-          setRegistrationError('')
-        }}>
+        <Modal
+          title="إضافة مريض إلى هذه المنشأة"
+          onClose={() => {
+            setShowRegistration(false)
+            setRegistrationError('')
+          }}
+        >
           <div className="mb-5 flex gap-2 border-b border-slate-100">
-            <button type="button" onClick={() => setRegistrationMode('new')} className={`border-b-2 px-3 py-2 text-sm font-semibold ${registrationMode === 'new' ? 'border-teal-700 text-teal-800' : 'border-transparent text-slate-500'}`}>تسجيل هوية جديدة</button>
-            <button type="button" onClick={() => setRegistrationMode('existing')} className={`border-b-2 px-3 py-2 text-sm font-semibold ${registrationMode === 'existing' ? 'border-teal-700 text-teal-800' : 'border-transparent text-slate-500'}`}>ربط هوية موجودة</button>
+            <button
+              type="button"
+              onClick={() => setRegistrationMode('new')}
+              className={`border-b-2 px-3 py-2 text-sm font-semibold ${registrationMode === 'new' ? 'border-teal-700 text-teal-800' : 'border-transparent text-slate-500'}`}
+            >
+              تسجيل هوية جديدة
+            </button>
+            <button
+              type="button"
+              onClick={() => setRegistrationMode('existing')}
+              className={`border-b-2 px-3 py-2 text-sm font-semibold ${registrationMode === 'existing' ? 'border-teal-700 text-teal-800' : 'border-transparent text-slate-500'}`}
+            >
+              ربط هوية موجودة
+            </button>
           </div>
-          {registrationError && <div className="mb-4"><ErrorAlert>{registrationError}</ErrorAlert></div>}
+          {registrationError && (
+            <div className="mb-4">
+              <ErrorAlert>{registrationError}</ErrorAlert>
+            </div>
+          )}
           {createdPatientId && (
             <div className="mb-4">
               <SecondaryButton disabled={isSaving} onClick={() => void retryLink()}>
@@ -435,40 +490,126 @@ export function PatientsDirectoryPage() {
           {registrationMode === 'new' ? (
             <form className="space-y-4" onSubmit={(event) => void registerAndLink(event)}>
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="الاسم الكامل" required value={form.full_name} onChange={(value) => setForm({ ...form, full_name: value })} />
-                <Field label="تاريخ الميلاد" type="date" required value={form.date_of_birth} onChange={(value) => setForm({ ...form, date_of_birth: value })} />
-                <Field label="معرّف Vytrexa / المعرّف الوطني" value={form.vytrexa_uid} onChange={(value) => setForm({ ...form, vytrexa_uid: value })} />
-                <Field label="رقم الهاتف" value={form.phone} onChange={(value) => setForm({ ...form, phone: value })} />
-                <SelectField label="الجنس" value={form.gender} onChange={(value) => setForm({ ...form, gender: value })} options={[['', 'غير محدد'], ['female', 'أنثى'], ['male', 'ذكر'], ['other', 'أخرى']]} />
-                <SelectField label="فصيلة الدم" value={form.blood_type} onChange={(value) => setForm({ ...form, blood_type: value })} options={[['', 'غير محددة'], ['A+', 'A+'], ['A-', 'A-'], ['B+', 'B+'], ['B-', 'B-'], ['AB+', 'AB+'], ['AB-', 'AB-'], ['O+', 'O+'], ['O-', 'O-']]} />
-                <Field label="MRN المحلي" required value={form.local_mrn} onChange={(value) => setForm({ ...form, local_mrn: value })} />
-                <TextListField label="الحساسية (افصل بينها بفواصل)" value={form.allergies} onChange={(value) => setForm({ ...form, allergies: value })} />
-                <TextListField label="الأمراض المزمنة (افصل بينها بفواصل)" value={form.chronic_conditions} onChange={(value) => setForm({ ...form, chronic_conditions: value })} />
+                <TextField
+                  label="الاسم الكامل"
+                  required
+                  value={form.full_name}
+                  onChange={(value) => setForm({ ...form, full_name: value })}
+                />
+                <TextField
+                  label="تاريخ الميلاد"
+                  type="date"
+                  required
+                  value={form.date_of_birth}
+                  onChange={(value) => setForm({ ...form, date_of_birth: value })}
+                />
+                <TextField
+                  label="معرّف Vytrexa / المعرّف الوطني"
+                  value={form.vytrexa_uid}
+                  onChange={(value) => setForm({ ...form, vytrexa_uid: value })}
+                />
+                <TextField
+                  label="رقم الهاتف"
+                  value={form.phone}
+                  onChange={(value) => setForm({ ...form, phone: value })}
+                />
+                <SelectField
+                  label="الجنس"
+                  value={form.gender}
+                  onChange={(value) => setForm({ ...form, gender: value })}
+                  options={[
+                    ['', 'غير محدد'],
+                    ['female', 'أنثى'],
+                    ['male', 'ذكر'],
+                    ['other', 'أخرى'],
+                  ]}
+                />
+                <SelectField
+                  label="فصيلة الدم"
+                  value={form.blood_type}
+                  onChange={(value) => setForm({ ...form, blood_type: value })}
+                  options={[
+                    ['', 'غير محددة'],
+                    ['A+', 'A+'],
+                    ['A-', 'A-'],
+                    ['B+', 'B+'],
+                    ['B-', 'B-'],
+                    ['AB+', 'AB+'],
+                    ['AB-', 'AB-'],
+                    ['O+', 'O+'],
+                    ['O-', 'O-'],
+                  ]}
+                />
+                <TextField
+                  label="MRN المحلي"
+                  required
+                  value={form.local_mrn}
+                  onChange={(value) => setForm({ ...form, local_mrn: value })}
+                />
+                <TextListField
+                  label="الحساسية (افصل بينها بفواصل)"
+                  value={form.allergies}
+                  onChange={(value) => setForm({ ...form, allergies: value })}
+                />
+                <TextListField
+                  label="الأمراض المزمنة (افصل بينها بفواصل)"
+                  value={form.chronic_conditions}
+                  onChange={(value) => setForm({ ...form, chronic_conditions: value })}
+                />
               </div>
               <label className="flex items-center gap-2 text-sm text-slate-700">
-                <input type="checkbox" checked={form.is_primary} onChange={(event) => setForm({ ...form, is_primary: event.target.checked })} className="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600" />
+                <input
+                  type="checkbox"
+                  checked={form.is_primary}
+                  onChange={(event) => setForm({ ...form, is_primary: event.target.checked })}
+                  className="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600"
+                />
                 تعيين هذا الربط كرابط أساسي للمنشأة
               </label>
               {!canCreateAndLink && (
-                <ErrorAlert>يتطلب تسجيل هوية جديدة وربطها الصلاحيتين <code>patients.create</code> و<code>patients.manage</code>.</ErrorAlert>
+                <ErrorAlert>
+                  يتطلب تسجيل هوية جديدة وربطها الصلاحيتين <code>patients.create</code> و
+                  <code>patients.manage</code>.
+                </ErrorAlert>
               )}
               <div className="flex justify-end gap-2">
                 <SecondaryButton onClick={() => setShowRegistration(false)}>إلغاء</SecondaryButton>
-                <PrimaryButton type="submit" disabled={!canCreateAndLink || isSaving}>{isSaving ? 'جارٍ الحفظ…' : 'تسجيل وربط'}</PrimaryButton>
+                <PrimaryButton type="submit" disabled={!canCreateAndLink || isSaving}>
+                  {isSaving ? 'جارٍ الحفظ…' : 'تسجيل وربط'}
+                </PrimaryButton>
               </div>
             </form>
           ) : (
             <form className="space-y-5" onSubmit={(event) => void linkExistingPatient(event)}>
               <PatientLookup selected={existingPatient} onSelect={setExistingPatient} />
-              <Field label="MRN المحلي" required value={form.local_mrn} onChange={(value) => setForm({ ...form, local_mrn: value })} />
+              <TextField
+                label="MRN المحلي"
+                required
+                value={form.local_mrn}
+                onChange={(value) => setForm({ ...form, local_mrn: value })}
+              />
               <label className="flex items-center gap-2 text-sm text-slate-700">
-                <input type="checkbox" checked={form.is_primary} onChange={(event) => setForm({ ...form, is_primary: event.target.checked })} className="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600" />
+                <input
+                  type="checkbox"
+                  checked={form.is_primary}
+                  onChange={(event) => setForm({ ...form, is_primary: event.target.checked })}
+                  className="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600"
+                />
                 تعيين هذا الربط كرابط أساسي للمنشأة
               </label>
-              {!canLink && <ErrorAlert>يتطلب ربط مريض موجود صلاحية <code>patients.manage</code>.</ErrorAlert>}
+              {!canLink && (
+                <ErrorAlert>
+                  يتطلب ربط مريض موجود صلاحية <code>patients.manage</code>.
+                </ErrorAlert>
+              )}
               <div className="flex justify-end gap-2">
                 <SecondaryButton onClick={() => setShowRegistration(false)}>إلغاء</SecondaryButton>
-                <PrimaryButton type="submit" disabled={!canLink || !existingPatient || !form.local_mrn.trim() || isSaving}>{isSaving ? 'جارٍ الربط…' : 'ربط المريض'}</PrimaryButton>
+                <PrimaryButton
+                  type="submit"
+                  disabled={!canLink || !existingPatient || !form.local_mrn.trim() || isSaving}
+                >
+                  {isSaving ? 'جارٍ الربط…' : 'ربط المريض'}
+                </PrimaryButton>
               </div>
             </form>
           )}
@@ -476,39 +617,25 @@ export function PatientsDirectoryPage() {
       )}
       {pendingMatchAction && (
         <ConfirmationDialog
-          message={pendingMatchAction.reject
-            ? `سيُرفض مرشح التطابق بين المريضين ${pendingMatchAction.candidate.source_patient} و${pendingMatchAction.candidate.target_patient}.`
-            : `سيتم دمج إحدى هويتي المريضين ${pendingMatchAction.candidate.source_patient} و${pendingMatchAction.candidate.target_patient} ضمن السجل الأساسي رقم ${pendingMatchAction.canonicalPatientId}. هذا الإجراء لا يمكن التراجع عنه.`}
+          message={
+            pendingMatchAction.reject
+              ? `سيُرفض مرشح التطابق بين المريضين ${pendingMatchAction.candidate.source_patient} و${pendingMatchAction.candidate.target_patient}.`
+              : `سيتم دمج إحدى هويتي المريضين ${pendingMatchAction.candidate.source_patient} و${pendingMatchAction.candidate.target_patient} ضمن السجل الأساسي رقم ${pendingMatchAction.canonicalPatientId}. هذا الإجراء لا يمكن التراجع عنه.`
+          }
           confirmLabel={pendingMatchAction.reject ? 'رفض التطابق' : 'تأكيد الدمج'}
           error={matchError}
           onClose={() => setPendingMatchAction(null)}
-          onConfirm={() => void (pendingMatchAction.reject
-            ? rejectCandidate(pendingMatchAction.candidate)
-            : resolveCandidate(pendingMatchAction.candidate, pendingMatchAction.canonicalPatientId ?? pendingMatchAction.candidate.target_patient))}
+          onConfirm={() =>
+            void (pendingMatchAction.reject
+              ? rejectCandidate(pendingMatchAction.candidate)
+              : resolveCandidate(
+                  pendingMatchAction.candidate,
+                  pendingMatchAction.canonicalPatientId ?? pendingMatchAction.candidate.target_patient,
+                ))
+          }
         />
       )}
     </div>
-  )
-}
-
-function Field({
-  label,
-  value,
-  onChange,
-  type = 'text',
-  required = false,
-}: {
-  label: string
-  value: string
-  onChange: (value: string) => void
-  type?: string
-  required?: boolean
-}) {
-  return (
-    <label className="block">
-      <span className="mb-1.5 block text-sm font-semibold text-slate-700">{label}</span>
-      <input type={type} required={required} value={value} onChange={(event) => onChange(event.target.value)} className="h-10 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-teal-500 focus:ring-4 focus:ring-teal-500/10" />
-    </label>
   )
 }
 
@@ -524,7 +651,12 @@ function TextListField({
   return (
     <label className="block sm:col-span-2">
       <span className="mb-1.5 block text-sm font-semibold text-slate-700">{label}</span>
-      <input value={value} onChange={(event) => onChange(event.target.value)} placeholder="افصل بين العناصر بفواصل" className="h-10 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-teal-500 focus:ring-4 focus:ring-teal-500/10" />
+      <input
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder="افصل بين العناصر بفواصل"
+        className="form-control outline-none focus:border-teal-500 focus:ring-4 focus:ring-teal-500/10"
+      />
     </label>
   )
 }
@@ -543,8 +675,16 @@ function SelectField({
   return (
     <label className="block">
       <span className="mb-1.5 block text-sm font-semibold text-slate-700">{label}</span>
-      <ModernSelect value={value} onChange={(event) => onChange(event.target.value)} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:border-teal-500 focus:ring-4 focus:ring-teal-500/10">
-        {options.map(([optionValue, optionLabel]) => <option key={optionValue} value={optionValue}>{optionLabel}</option>)}
+      <ModernSelect
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className="form-control outline-none focus:border-teal-500 focus:ring-4 focus:ring-teal-500/10"
+      >
+        {options.map(([optionValue, optionLabel]) => (
+          <option key={optionValue} value={optionValue}>
+            {optionLabel}
+          </option>
+        ))}
       </ModernSelect>
     </label>
   )

@@ -1,9 +1,9 @@
-import { ModernSelect } from '../../components/ModernSelect'
+import { ModernSelect } from '../../components/forms/ModernSelect'
 import { CheckCircle2, FileCheck2, HeartPulse, KeyRound, Link2, Pencil, ShieldAlert, Unlink, UserRound } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { useParams } from 'react-router-dom'
 import { apiClient, getApiErrorMessage } from '../../api/client'
-import { EmergencyAccessModal, RequestAccessModal } from '../../components/PatientAccessActions'
+import { EmergencyAccessModal, RequestAccessModal } from '../../components/patients/PatientAccessActions'
 import {
   EmptyState,
   ErrorAlert,
@@ -457,7 +457,7 @@ export function PatientProfilePage() {
             <div className="flex flex-wrap items-end gap-3">
               <label className="block min-w-56">
                 <span className="mb-1.5 block text-sm font-semibold text-slate-700">نطاق الوصول المطلوب</span>
-                <ModernSelect value={verificationScope} onChange={(event) => setVerificationScope(event.target.value)} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
+                <ModernSelect value={verificationScope} onChange={(event) => setVerificationScope(event.target.value)} className="form-control">
                   {accessScopes.map(([scope, label]) => <option key={scope} value={scope}>{label}</option>)}
                 </ModernSelect>
               </label>
@@ -660,13 +660,13 @@ export function PatientProfilePage() {
             <EditField label="رقم الهاتف" value={editForm.phone} onChange={(value) => setEditForm({ ...editForm, phone: value })} />
             <label className="block">
               <span className="mb-1.5 block text-sm font-semibold text-slate-700">الجنس</span>
-              <ModernSelect value={editForm.gender} onChange={(event) => setEditForm({ ...editForm, gender: event.target.value })} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
+              <ModernSelect value={editForm.gender} onChange={(event) => setEditForm({ ...editForm, gender: event.target.value })} className="form-control">
                 <option value="">غير محدد</option><option value="female">أنثى</option><option value="male">ذكر</option><option value="other">أخرى</option>
               </ModernSelect>
             </label>
             <label className="block">
               <span className="mb-1.5 block text-sm font-semibold text-slate-700">فصيلة الدم</span>
-              <ModernSelect value={editForm.blood_type} onChange={(event) => setEditForm({ ...editForm, blood_type: event.target.value })} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
+              <ModernSelect value={editForm.blood_type} onChange={(event) => setEditForm({ ...editForm, blood_type: event.target.value })} className="form-control">
                 <option value="">غير محددة</option>{['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map((value) => <option key={value} value={value}>{value}</option>)}
               </ModernSelect>
             </label>
@@ -720,7 +720,7 @@ function EditField({
   return (
     <label className="block">
       <span className="mb-1.5 block text-sm font-semibold text-slate-700">{label}</span>
-      <input type={type} required={required} value={value} onChange={(event) => onChange(event.target.value)} className="h-10 w-full rounded-xl border border-slate-200 px-3 text-sm" />
+      <input type={type} required={required} value={value} onChange={(event) => onChange(event.target.value)} className="form-control" />
     </label>
   )
 }

@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from django.db.models import Q
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
-from rest_framework.pagination import PageNumberPagination
+from config.pagination import TablePagination
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -20,12 +20,6 @@ SECTION_PERMISSIONS = {
     'emergency': 'patients.emergency_access.view',
     'access': 'audit.view',
 }
-
-
-class PrivacyPage(PageNumberPagination):
-    page_size = 10
-    page_size_query_param = 'page_size'
-    max_page_size = 100
 
 
 class FacilityPrivacyView(APIView):
@@ -99,7 +93,7 @@ class FacilityPrivacyView(APIView):
         if search:
             rows = rows.filter(Q(patient__full_name__icontains=search) | Q(patient__vytrexa_uid__iexact=search))
         rows = rows.select_related('patient').order_by('-id')
-        paginator = PrivacyPage()
+        paginator = TablePagination()
         page = paginator.paginate_queryset(rows, request, view=self)
         results = []
         for item in page:

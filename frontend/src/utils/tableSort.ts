@@ -1,4 +1,4 @@
-import type { TableSort } from '../components/DataTable'
+import type { TableSort } from '../components/tables/DataTable'
 
 const collator = new Intl.Collator('ar', { numeric: true, sensitivity: 'base' })
 

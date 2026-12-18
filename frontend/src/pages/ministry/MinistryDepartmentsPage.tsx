@@ -1,9 +1,10 @@
-import { TablePagination, useTablePageSize } from '../../components/TablePagination'
+import { SearchInput } from '../../components/forms/SearchInput'
+import { pageRows, TablePagination, useTablePageSize } from '../../components/tables/TablePagination'
 import { useEffect, useState, type FormEvent } from 'react'
-import { Layers3, Plus, Search } from 'lucide-react'
+import { Layers3, Plus } from 'lucide-react'
 import { apiClient, getApiErrorMessage } from '../../api/client'
-import { DataTable, type TableSort } from '../../components/DataTable'
-import { TableAction } from '../../components/TableAction'
+import { DataTable, type TableSort } from '../../components/tables/DataTable'
+import { TableAction } from '../../components/tables/TableAction'
 import { EmptyState, ErrorAlert, Modal, PageHeader, Panel, PrimaryButton, SecondaryButton, StatusBadge, SuccessAlert } from '../../components/OperationalUI'
 import { sortTableRows } from '../../utils/tableSort'
 
@@ -61,8 +62,6 @@ export function MinistryDepartmentsPage() {
   const matches = (catalog?.results ?? []).filter((row) => row.name.toLocaleLowerCase('ar').includes(query.trim().toLocaleLowerCase('ar')))
   const sorted = sortTableRows(matches, sort, (row) => [row.name])
   const { pageSize, changePageSize } = useTablePageSize(() => setPage(1))
-  const pageCount = Math.max(1, Math.ceil(sorted.length / pageSize))
-  const currentPage = Math.min(page, pageCount)
   return <div dir="rtl" className="space-y-5">
     <PageHeader eyebrow="إدارة المنشآت" title="الأقسام الرئيسية" description="سجل أسماء الأقسام المتاحة للاختيار من داخل صفحة كل منشأة."
       action={catalog?.can_create && <PrimaryButton onClick={() => showForm()}><Plus size={16} />إضافة اسم قسم</PrimaryButton>} />
@@ -70,15 +69,15 @@ export function MinistryDepartmentsPage() {
     {success && <SuccessAlert>{success}</SuccessAlert>}
     <Panel title="سجل أسماء الأقسام">
       <label className="mb-5 block text-sm font-semibold">البحث
-        <div className="relative mt-2"><Search size={16} className="absolute right-3 top-3 text-slate-400" />
-          <input value={query} onChange={(event) => { setQuery(event.target.value); setPage(1) }} placeholder="اسم القسم"
-            className="h-11 w-full rounded-xl border pe-9 ps-3 font-normal" /></div>
+        <div className="relative mt-2">
+          <SearchInput value={query} onChange={(event) => { setQuery(event.target.value); setPage(1) }} placeholder="اسم القسم"
+             /></div>
       </label>
       <div className="overflow-x-auto rounded-xl">
         <DataTable className="min-w-[320px] text-sm" sortableColumns={[0]} sort={sort}
           onSortChange={(next) => { setSort(next); setPage(1) }}>
           <thead><tr><th>اسم القسم</th><th>الحالة</th>{catalog?.can_rename && <th>الإجراءات</th>}</tr></thead>
-          <tbody>{sorted.slice((currentPage - 1) * pageSize, currentPage * pageSize).map((row) => <tr key={row.id}>
+          <tbody>{pageRows(sorted, page, pageSize).map((row) => <tr key={row.id}>
             <td><div className="flex items-center gap-3"><span className="grid h-9 w-9 place-items-center rounded-lg bg-teal-50 text-teal-700"><Layers3 size={17} /></span><span className="font-semibold">{row.name}</span></div></td>
             <td><StatusBadge value={row.is_active ? 'active' : 'inactive'} /></td>
             {catalog?.can_rename && <td><div className="flex gap-2">
@@ -91,7 +90,7 @@ export function MinistryDepartmentsPage() {
         </DataTable>
       </div>
       {!matches.length && catalog && <EmptyState title="لا توجد أقسام مطابقة" description="أضف اسم قسم أو غيّر البحث." />}
-      <TablePagination page={currentPage} total={sorted.length} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={changePageSize} />
+      <TablePagination page={page} total={sorted.length} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={changePageSize} />
     </Panel>
     {open && <Modal title={editing ? 'تعديل اسم القسم المشترك' : 'إضافة اسم قسم'} onClose={() => { if (!busy) setOpen(false) }}>
       <form className="space-y-4" onSubmit={(event) => void save(event)}>

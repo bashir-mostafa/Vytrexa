@@ -1,3 +1,4 @@
+import { SearchInput } from '../components/forms/SearchInput'
 import { ArrowRight, HeartPulse, ShieldCheck } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
@@ -200,9 +201,9 @@ export function LoginPage() {
                     </button>
                   ))}
                 </div>
-                <input value={demoSearch} onChange={(event) => setDemoSearch(event.target.value)}
+                <SearchInput value={demoSearch} onChange={(event) => setDemoSearch(event.target.value)}
                   aria-label="البحث في حسابات الاختبار" placeholder="ابحث بالاسم أو الدور أو البريد"
-                  className="mt-3 h-10 w-full rounded-xl border border-teal-200 bg-white px-3 text-sm" />
+                  className="mt-3" />
                 <p className="mt-2 text-xs text-teal-900/70">{visibleDemoAccounts.length} حساب</p>
                 <div className="mt-3 max-h-80 space-y-2 overflow-y-auto pe-1">
                   {visibleDemoAccounts.map((account) => (

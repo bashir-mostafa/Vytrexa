@@ -1,11 +1,12 @@
-import { TablePagination, useTablePageSize } from '../../components/TablePagination'
+import { SearchInput } from '../../components/forms/SearchInput'
+import { pageRows, TablePagination, useTablePageSize } from '../../components/tables/TablePagination'
 import { useEffect, useState, type FormEvent } from 'react'
-import { MapPin, Plus, Search } from 'lucide-react'
+import { MapPin, Plus } from 'lucide-react'
 import { apiClient } from '../../api/client'
 import { ErrorAlert, Modal, PageHeader, Panel, PrimaryButton, SecondaryButton, StatusBadge, SuccessAlert } from '../../components/OperationalUI'
-import { DataTable, type TableSort } from '../../components/DataTable'
-import { TableAction } from '../../components/TableAction'
-import { RecordLifecycleActions } from '../../components/RecordLifecycleActions'
+import { DataTable, type TableSort } from '../../components/tables/DataTable'
+import { TableAction } from '../../components/tables/TableAction'
+import { RecordLifecycleActions } from '../../components/tables/RecordLifecycleActions'
 import { sortTableRows } from '../../utils/tableSort'
 import { useAuth } from '../../context/AuthContext'
 
@@ -31,8 +32,6 @@ export function MinistryGovernoratesPage() {
   const filtered = sortTableRows(rows.filter((row) => row.name.toLocaleLowerCase('ar').includes(search.trim().toLocaleLowerCase('ar'))),
     sort, (row) => [row.name, Number(row.is_active)])
   const { pageSize, changePageSize } = useTablePageSize(() => setPage(1))
-  const pages = Math.max(1, Math.ceil(filtered.length / pageSize))
-  const currentPage = Math.min(page, pages)
 
   async function load() {
     try {
@@ -74,15 +73,15 @@ export function MinistryGovernoratesPage() {
     {success && <SuccessAlert>{success}</SuccessAlert>}
     <Panel title="سجل المحافظات">
       <label className="mb-5 block text-sm font-medium">البحث في المحافظات
-        <div className="relative mt-2"><Search size={16} className="absolute right-3 top-3 text-slate-400" />
-          <input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1) }} placeholder="اسم المحافظة"
-            className="h-11 w-full rounded-xl border border-slate-200 pr-9 pl-3" />
+        <div className="relative mt-2">
+          <SearchInput value={search} onChange={(event) => { setSearch(event.target.value); setPage(1) }} placeholder="اسم المحافظة"
+             />
         </div>
       </label>
       <div className="overflow-x-auto rounded-2xl">
         <DataTable sortableColumns={[0, 1]} sort={sort} onSortChange={(next) => { setSort(next); setPage(1) }} className="min-w-[420px] text-sm">
           <thead><tr><th>المحافظة</th><th>الحالة</th><th>الإجراءات</th></tr></thead>
-          <tbody>{filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize).map((row) => <tr key={row.id}>
+          <tbody>{pageRows(filtered, page, pageSize).map((row) => <tr key={row.id}>
             <td><div className="flex items-center gap-3">
               <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-teal-100 bg-teal-50 text-teal-700"><MapPin size={20} /></span>
               <span className="font-bold text-slate-800">{row.name}</span>
@@ -98,7 +97,7 @@ export function MinistryGovernoratesPage() {
         </DataTable>
       </div>
       {!filtered.length && <p className="py-6 text-center text-sm text-slate-500">لا توجد محافظات مطابقة.</p>}
-      <TablePagination page={currentPage} total={filtered.length} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={changePageSize} />
+      <TablePagination page={page} total={filtered.length} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={changePageSize} />
     </Panel>
     {open && <Modal title={editing === null ? 'إضافة محافظة' : 'تعديل محافظة'} onClose={() => { if (!saving) setOpen(false) }}>
       <form onSubmit={save} className="space-y-4">

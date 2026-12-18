@@ -1,7 +1,8 @@
-import { DataTable } from '../../components/DataTable'
-import { TablePagination, useTablePageSize } from '../../components/TablePagination'
-import { TableAction } from '../../components/TableAction'
-import { ModernSelect } from '../../components/ModernSelect'
+import { SearchInput } from '../../components/forms/SearchInput'
+import { DataTable } from '../../components/tables/DataTable'
+import { TablePagination, useTablePageSize } from '../../components/tables/TablePagination'
+import { TableAction } from '../../components/tables/TableAction'
+import { ModernSelect } from '../../components/forms/ModernSelect'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Boxes, PackagePlus, Pill } from 'lucide-react'
 import { apiClient, getApiErrorMessage } from '../../api/client'
@@ -234,7 +235,7 @@ export function PharmacyPage() {
             event.preventDefault(); setWorklistPage(1); setWorklistSearch(searchInput.trim())
             setDispenseForm({ ...dispenseForm, prescription: '' })
           }}>
-            <input aria-label="البحث عن دواء" placeholder="البحث باسم الدواء" value={searchInput} onChange={(event) => setSearchInput(event.target.value)} className="h-10 rounded-xl border border-slate-200 px-3 text-sm" />
+            <SearchInput aria-label="البحث عن دواء" placeholder="البحث باسم الدواء" value={searchInput} onChange={(event) => setSearchInput(event.target.value)} className="flex-1 min-w-40" />
             <SecondaryButton type="submit">بحث</SecondaryButton>
           </form>
           <TablePagination page={worklistPage} total={worklistCount} pageSize={worklistPageSize} disabled={loading}
@@ -243,22 +244,22 @@ export function PharmacyPage() {
           <form className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" onSubmit={(event) => void submitDispense(event)}>
             <label className="block sm:col-span-2">
               <span className="mb-1.5 block text-sm font-semibold text-slate-700">الوصفة الطبية</span>
-              <ModernSelect required value={dispenseForm.prescription} onChange={(event) => setDispenseForm({ ...dispenseForm, prescription: event.target.value })} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
+              <ModernSelect required value={dispenseForm.prescription} onChange={(event) => setDispenseForm({ ...dispenseForm, prescription: event.target.value })} className="form-control">
                 <option value="">اختر وصفة طبية نشطة</option>
                 {eligiblePrescriptions.map((item) => <option key={item.id} value={item.id}>#{item.id} · {item.medication_name} · مريض #{item.patient} · المتبقي {item.remaining_quantity}</option>)}
               </ModernSelect>
             </label>
             <label className="block">
               <span className="mb-1.5 block text-sm font-semibold text-slate-700">الكمية</span>
-              <input required min="1" type="number" value={dispenseForm.quantity_dispensed} onChange={(event) => setDispenseForm({ ...dispenseForm, quantity_dispensed: event.target.value })} className="h-10 w-full rounded-xl border border-slate-200 px-3 text-sm" />
+              <input required min="1" type="number" value={dispenseForm.quantity_dispensed} onChange={(event) => setDispenseForm({ ...dispenseForm, quantity_dispensed: event.target.value })} className="form-control" />
             </label>
             <label className="block">
               <span className="mb-1.5 block text-sm font-semibold text-slate-700">رقم التشغيلة (اختياري)</span>
-              <input value={dispenseForm.batch_number} onChange={(event) => setDispenseForm({ ...dispenseForm, batch_number: event.target.value })} className="h-10 w-full rounded-xl border border-slate-200 px-3 text-sm" />
+              <input value={dispenseForm.batch_number} onChange={(event) => setDispenseForm({ ...dispenseForm, batch_number: event.target.value })} className="form-control" />
             </label>
             <label className="block sm:col-span-3">
               <span className="mb-1.5 block text-sm font-semibold text-slate-700">ملاحظات</span>
-              <input value={dispenseForm.notes} onChange={(event) => setDispenseForm({ ...dispenseForm, notes: event.target.value })} className="h-10 w-full rounded-xl border border-slate-200 px-3 text-sm" />
+              <input value={dispenseForm.notes} onChange={(event) => setDispenseForm({ ...dispenseForm, notes: event.target.value })} className="form-control" />
             </label>
             <div className="flex items-end">
               <PrimaryButton type="submit" disabled={saving || eligiblePrescriptions.length === 0}><PackagePlus size={15} />تسجيل الصرف</PrimaryButton>

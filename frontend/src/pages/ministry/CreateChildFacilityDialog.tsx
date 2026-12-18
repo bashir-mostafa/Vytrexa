@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { apiClient, getApiErrorMessage } from '../../api/client'
-import { ModernSelect } from '../../components/ModernSelect'
+import { ModernSelect } from '../../components/forms/ModernSelect'
 import { ErrorAlert, Modal, PrimaryButton, SecondaryButton } from '../../components/OperationalUI'
 import { useAuth } from '../../context/AuthContext'
 import { useFacilityTypes } from '../../hooks/useFacilityTypes'

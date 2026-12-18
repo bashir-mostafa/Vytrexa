@@ -1,12 +1,13 @@
-import { TablePagination, useTablePageSize } from '../../components/TablePagination'
-import { ModernSelect } from '../../components/ModernSelect'
+import { SearchInput } from '../../components/forms/SearchInput'
+import { pageRows, TablePagination, useTablePageSize } from '../../components/tables/TablePagination'
+import { ModernSelect } from '../../components/forms/ModernSelect'
 import { useEffect, useState, type FormEvent } from 'react'
-import { ArrowRight, Building2, MapPin, Plus, Search } from 'lucide-react'
+import { ArrowRight, Building2, MapPin, Plus } from 'lucide-react'
 import { apiClient } from '../../api/client'
 import { ErrorAlert, Modal, PageHeader, Panel, PrimaryButton, SecondaryButton, StatusBadge, SuccessAlert } from '../../components/OperationalUI'
-import { DataTable, type TableSort } from '../../components/DataTable'
-import { TableAction } from '../../components/TableAction'
-import { FacilityLifecycleActions } from '../../components/FacilityLifecycleActions'
+import { DataTable, type TableSort } from '../../components/tables/DataTable'
+import { TableAction } from '../../components/tables/TableAction'
+import { FacilityLifecycleActions } from '../../components/tables/FacilityLifecycleActions'
 import { sortTableRows } from '../../utils/tableSort'
 import { useFacilityTypes } from '../../hooks/useFacilityTypes'
 
@@ -109,11 +110,9 @@ export function MinistryAdministrativeUnitsPage() {
       (!filter || unit.governorate === filter) &&
       (unit.name + ' ' + unit.governorate).toLocaleLowerCase('ar').includes(search.trim().toLocaleLowerCase('ar'))
   })
-  const pageCount = Math.max(1, Math.ceil(visible.length / pageSize))
-  const currentPage = Math.min(page, pageCount)
   const parentName = (unit: Unit) => units.find((parent) => parent.id === unit.parent_id)?.name ?? '—'
   const sortedUnits = sortTableRows(visible, sort, (unit) => [unit.name, unit.governorate, parentName(unit), unit.status])
-  const pagedUnits = sortedUnits.slice((currentPage - 1) * pageSize, currentPage * pageSize)
+  const pagedUnits = pageRows(sortedUnits, page, pageSize)
 
   function changeSection(next: 'directorates' | 'districts') {
     setSection(next)
@@ -145,8 +144,8 @@ export function MinistryAdministrativeUnitsPage() {
         </div>}
       <div className="mb-4 flex flex-wrap items-end gap-3">
       <label className="min-w-52 flex-1 text-sm font-medium">البحث
-        <div className="relative mt-2"><Search size={16} className="absolute right-3 top-3 text-slate-400" />
-          <input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1) }} placeholder="ابحث بالاسم أو المحافظة" className="h-11 w-full rounded-xl border pr-9 pl-3" />
+        <div className="relative mt-2">
+          <SearchInput value={search} onChange={(event) => { setSearch(event.target.value); setPage(1) }} placeholder="ابحث بالاسم أو المحافظة"  />
         </div>
       </label>
       {!directorate && <label className="block text-sm font-medium">تصفية حسب المحافظة
@@ -178,7 +177,7 @@ export function MinistryAdministrativeUnitsPage() {
         </DataTable>
       </div>
       {visible.length === 0 && <p className="py-6 text-center text-sm text-slate-500">لا توجد جهات إدارية ضمن هذا الاختيار.</p>}
-      <TablePagination page={currentPage} total={visible.length} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={changePageSize} />
+      <TablePagination page={page} total={visible.length} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={changePageSize} />
     </Panel>
     {open && <Modal title={editing ? 'تعديل الجهة الإدارية' : 'إضافة جهة إدارية'} onClose={() => { if (!saving) setOpen(false) }}>
       <form onSubmit={save} className="space-y-4">

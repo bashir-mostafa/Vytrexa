@@ -1,9 +1,10 @@
+import { SearchInput } from '../../components/forms/SearchInput'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { ShieldCheck } from 'lucide-react'
 import { apiClient, getApiErrorMessage } from '../../api/client'
-import { ModernSelect } from '../../components/ModernSelect'
-import { TablePagination, useTablePageSize } from '../../components/TablePagination'
+import { ModernSelect } from '../../components/forms/ModernSelect'
+import { TablePagination, useTablePageSize } from '../../components/tables/TablePagination'
 import { ErrorAlert, Modal, PageHeader, PrimaryButton, SecondaryButton, SuccessAlert } from '../../components/OperationalUI'
 import { accessScopes } from '../../config/accessScopes'
 import { formatDateTime } from '../../utils/format'
@@ -130,8 +131,8 @@ export function FacilityPrivacyPage() {
     {sections.length > 0 && <>
       <form onSubmit={submitSearch} className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4">
         <label className="min-w-48 flex-1 text-sm font-semibold">البحث عن مريض
-          <input value={input} onChange={(event) => setInput(event.target.value)} placeholder="الاسم أو الرقم الوطني"
-            className="mt-1 h-11 w-full rounded-xl border border-slate-200 px-3 font-normal" />
+          <SearchInput value={input} onChange={(event) => setInput(event.target.value)} placeholder="الاسم أو الرقم الوطني"
+            className="mt-1" />
         </label>
         {filters[section].length > 0 && <label className="min-w-40 text-sm font-semibold">الحالة
           <ModernSelect value={status} onChange={(event) => { setStatus(event.target.value); setPage(1) }}>

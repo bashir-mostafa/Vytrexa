@@ -1,14 +1,15 @@
-import { TablePagination, useTablePageSize } from '../../components/TablePagination'
-import { DataTable, type TableSort } from '../../components/DataTable'
+import { SearchInput } from '../../components/forms/SearchInput'
+import { pageRows, TablePagination, useTablePageSize } from '../../components/tables/TablePagination'
+import { DataTable, type TableSort } from '../../components/tables/DataTable'
 import { sortTableRows } from '../../utils/tableSort'
-import { ModernSelect } from '../../components/ModernSelect'
+import { ModernSelect } from '../../components/forms/ModernSelect'
 import { useEffect, useState, type FormEvent } from 'react'
-import { Building2, Plus, Search } from 'lucide-react'
-import { TableAction } from '../../components/TableAction'
+import { Building2, Plus } from 'lucide-react'
+import { TableAction } from '../../components/tables/TableAction'
 import { apiClient } from '../../api/client'
 import { useAuth } from '../../context/AuthContext'
 import { ErrorAlert, LoadingState, Modal, PageHeader, Panel, PrimaryButton, SecondaryButton, SuccessAlert } from '../../components/OperationalUI'
-import { RecordLifecycleActions } from '../../components/RecordLifecycleActions'
+import { RecordLifecycleActions } from '../../components/tables/RecordLifecycleActions'
 
 interface FacilityType {
   id: number
@@ -102,8 +103,6 @@ export function MinistryFacilityTypesPage() {
     Number(row.is_active),
   ])
   const { pageSize, changePageSize } = useTablePageSize(() => setPage(1))
-  const pages = Math.max(1, Math.ceil(sorted.length / pageSize))
-  const currentPage = Math.min(page, pages)
 
   return <div dir="rtl" className="space-y-5">
     <PageHeader eyebrow="إدارة الوزارة" title="أنواع المنشآت الصحية"
@@ -114,8 +113,8 @@ export function MinistryFacilityTypesPage() {
     <Panel>
       <div className="mb-5 flex flex-wrap items-end gap-3">
         <label className="min-w-52 flex-1 text-sm font-medium text-slate-700">البحث عن نوع
-          <div className="relative mt-2"><Search size={18} className="pointer-events-none absolute right-3 top-3 text-slate-400" />
-            <input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1) }} placeholder="ابحث بالاسم أو الوصف" className="h-11 w-full rounded-xl border border-slate-200 pr-10 pl-3 focus:border-teal-600 focus:outline-none" />
+          <div className="relative mt-2">
+            <SearchInput value={search} onChange={(event) => { setSearch(event.target.value); setPage(1) }} placeholder="ابحث بالاسم أو الوصف"  />
           </div>
         </label>
         <label className="text-sm font-medium text-slate-700">الحالة
@@ -131,7 +130,7 @@ export function MinistryFacilityTypesPage() {
             <thead className="bg-slate-50 text-slate-600"><tr>
               <th className="p-4">نوع المنشأة</th><th className="p-4">المكوّنات المتاحة</th><th className="p-4">الحالة</th><th className="p-4">الإجراءات</th>
             </tr></thead>
-            <tbody className="divide-y divide-slate-100">{sorted.slice((currentPage - 1) * pageSize, currentPage * pageSize).map((row) => <tr key={row.id} className="hover:bg-slate-50/60">
+            <tbody className="divide-y divide-slate-100">{pageRows(sorted, page, pageSize).map((row) => <tr key={row.id} className="hover:bg-slate-50/60">
               <td className="max-w-xs p-4"><div className="flex items-center gap-3"><span className="rounded-xl bg-teal-50 p-2 text-teal-700"><Building2 size={20} /></span><span className="font-semibold">{row.name}</span></div>
                 {row.description && <p className="mt-2 leading-6 text-slate-500">{row.description}</p>}
               </td>
@@ -150,7 +149,7 @@ export function MinistryFacilityTypesPage() {
           </DataTable>
           {visible.length === 0 && <p className="p-10 text-center text-slate-500">لا توجد أنواع تطابق البحث الحالي.</p>}
         </div>
-        <TablePagination page={currentPage} total={sorted.length} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={changePageSize} />
+        <TablePagination page={page} total={sorted.length} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={changePageSize} />
       </>}
     </Panel>
     {open && <Modal title={editing !== null ? 'تعديل نوع المنشأة' : 'إضافة نوع منشأة'} onClose={() => { if (!saving) setOpen(false) }} maxWidth="max-w-3xl">

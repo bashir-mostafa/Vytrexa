@@ -1,3 +1,4 @@
+import { SearchInput } from '../../components/forms/SearchInput'
 import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowRight, History, Search } from 'lucide-react'
 import { Link } from 'react-router-dom'
@@ -68,8 +69,8 @@ export function PatientAccessHistoryPage() {
       <p className="mt-2 text-sm leading-7 text-slate-700">تعرف على المنشآت التي عرضت سجلاتك، ووقت العرض وأساسه. يظهر سبب طلب الإذن أو الوصول الطارئ عندما يكون مسجلًا.</p>
     </header>
     <form onSubmit={submit} className="flex gap-2">
-      <input value={input} onChange={(event) => setInput(event.target.value)} placeholder="ابحث باسم المنشأة" aria-label="البحث باسم المنشأة"
-        className="h-11 min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 text-sm" />
+      <SearchInput value={input} onChange={(event) => setInput(event.target.value)} placeholder="ابحث باسم المنشأة" aria-label="البحث باسم المنشأة"
+        className="flex-1" />
       <button type="submit" className="inline-flex items-center gap-2 rounded-xl bg-teal-700 px-4 text-sm font-semibold text-white"><Search size={16} /> بحث</button>
     </form>
     {error && <ErrorAlert>{error}</ErrorAlert>}

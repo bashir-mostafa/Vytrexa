@@ -5,6 +5,20 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   return {
     plugins: [react()],
+    optimizeDeps: {
+      include: [
+        '@mui/material/Dialog',
+        '@mui/material/styles',
+        '@mui/x-date-pickers/AdapterDayjs',
+        '@mui/x-date-pickers/DateCalendar',
+        '@mui/x-date-pickers/LocalizationProvider',
+        '@mui/x-date-pickers/StaticTimePicker',
+        '@mui/x-date-pickers/locales',
+        'dayjs',
+        'dayjs/plugin/customParseFormat',
+        'dayjs/locale/ar-iq',
+      ],
+    },
     server: {
       proxy: {
         '/api': {
