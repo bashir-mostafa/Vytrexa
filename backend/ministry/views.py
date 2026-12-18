@@ -5,6 +5,7 @@ from django.utils import timezone
 from django.shortcuts import get_object_or_404
 from rest_framework import mixins, serializers, status, viewsets
 from rest_framework.pagination import PageNumberPagination
+from config.pagination import TablePagination
 from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.exceptions import MethodNotAllowed, PermissionDenied, ValidationError
 from rest_framework.response import Response
@@ -175,6 +176,8 @@ class GovernorateScopeSerializer(serializers.ModelSerializer):
     def validate_permissions(self, value):
         if not isinstance(value, dict) or set(value) - SCOPE_PERMISSIONS or any(type(v) is not bool for v in value.values()):
             raise serializers.ValidationError('صلاحيات النطاق غير صالحة.')
+        if (value.get('users.password.reset') and not value.get('users.manage')) or (value.get('users.manage') and not value.get('users.view')):
+            raise serializers.ValidationError('فعّل عرض الحسابات ثم إدارتها قبل إعادة تعيين كلمة المرور.')
         return value
 
     def validate_user(self, user):
@@ -515,8 +518,7 @@ class MinistryDepartmentListView(MinistryViewMixin, APIView):
         if ordering.lstrip('-') not in {'name', 'code', 'organization__name', 'is_active'}:
             ordering = 'name'
         rows = rows.order_by(ordering, 'id')
-        paginator = PageNumberPagination()
-        paginator.page_size = 20
+        paginator = TablePagination()
         page = paginator.paginate_queryset(rows, request, view=self)
         return paginator.get_paginated_response([{
             'id': row.pk, 'name': row.name, 'code': row.code, 'is_active': row.is_active,
@@ -688,12 +690,18 @@ def filter_licenses(queryset, params):
     if provider_type:
         queryset = queryset.filter(specialty__icontains=provider_type)
     ordering = params.get('ordering', '-created_at')
-    allowed_ordering = {'created_at', 'expires_at', 'status', 'license_number', 'specialty'}
-    return queryset.order_by(ordering if ordering.lstrip('-') in allowed_ordering else '-created_at', 'pk')
+    ordering_fields = {
+        'created_at': 'created_at', 'expires_at': 'expires_at', 'status': 'status',
+        'license_number': 'license_number', 'specialty': 'specialty', 'user_name': 'user__full_name',
+        'organization_name': 'organization__name', 'governorate': 'organization__governorate',
+    }
+    field = ordering.lstrip('-')
+    ordering = (('-' if ordering.startswith('-') else '') + ordering_fields[field]) if field in ordering_fields else '-created_at'
+    return queryset.order_by(ordering, 'pk')
 
 
 class LicensePagination(PageNumberPagination):
-    page_size = 25
+    page_size = 10
     page_size_query_param = 'page_size'
     max_page_size = 100
 

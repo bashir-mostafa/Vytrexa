@@ -40,7 +40,7 @@ const groupDefinitions = [
   { id: 'ministry-geography', title: 'الهيكل الإداري', ids: ['ministry-governorates', 'ministry-administrative-units'] },
   { id: 'ministry-facility-management', title: 'إدارة المنشآت', ids: ['ministry-facilities', 'ministry-facility-types', 'ministry-departments'] },
   { id: 'ministry-workforce', title: 'الكوادر والتراخيص', ids: ['ministry-professionals', 'ministry-licenses'] },
-  { id: 'ministry-access', title: 'الحسابات والصلاحيات', ids: ['ministry-accounts', 'ministry-permission-groups', 'ministry-scopes'] },
+  { id: 'ministry-access', title: 'إدارة الحسابات', ids: ['ministry-accounts', 'ministry-scopes'] },
   { id: 'ministry-compliance', title: 'الرقابة والتدقيق', ids: ['ministry-audit'] },
   { id: 'ministry-ai', title: 'الذكاء الاصطناعي', ids: ['ministry-ai-models'] },
   { id: 'care', title: 'المرضى والرعاية', ids: ['patients', 'reception', 'clinical', 'inpatient', 'care-services'] },
@@ -135,9 +135,9 @@ export const navigationItems: NavigationItem[] = [
   },
   {
     id: 'ministry-accounts',
-    title: 'الصلاحيات وإدارة الحسابات',
+    title: 'إدارة الحسابات',
     path: '/ministry-accounts',
-    description: 'إدارة المستخدمين والعضويات ومجموعات الصلاحيات.',
+    description: 'إدارة الحسابات والعضويات ومجموعات الصلاحيات.',
     icon: UsersRound,
     requiredPermissions: ['ministry.view'],
     ministryOnly: true,
@@ -251,6 +251,7 @@ export function isNavigationItemAvailable(
   auth: Pick<AuthState, 'is_ministry_staff' | 'permissions' | 'active_organization_id' | 'organizations' | 'is_superuser' | 'user'>,
 ): boolean {
   if (item.id === 'accounts-management-hidden') return false
+  if (item.id === 'ministry-permission-groups') return false
   // Super admin can access everything — including Accounts Management and
   // Ministry Governance — regardless of active organization, enabled modules,
   // or membership permissions. ask (task 3) requires `is_superuser` to always
@@ -261,6 +262,7 @@ export function isNavigationItemAvailable(
   // surfaces even after selecting an organization context.
   if (auth.is_ministry_staff) {
     if (!auth.is_superuser) {
+      if (item.id === 'ministry-accounts') return auth.permissions['users.view'] === true
       if (item.id === 'ministry-departments') return auth.permissions['facilities.view'] === true
       if (item.id === 'ministry-facility-types') return auth.permissions['facility_types.view'] === true
       if (item.id === 'ministry-governorates' || item.id === 'ministry-administrative-units') return auth.permissions['ministry.view'] === true

@@ -20,6 +20,7 @@ export interface UserProfile {
   is_ministry_staff: boolean
   is_superuser: boolean
   is_active: boolean
+  must_change_password?: boolean
   organization: number | null
   organization_name?: string | null
   default_department?: number | null

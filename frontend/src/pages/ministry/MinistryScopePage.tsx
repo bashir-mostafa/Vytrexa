@@ -1,3 +1,4 @@
+import { TablePagination, useTablePageSize } from '../../components/TablePagination'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { BarChart3, Building2, ChevronDown, Search, ShieldCheck, UserRound, UsersRound, type LucideIcon } from 'lucide-react'
 import { apiClient } from '../../api/client'
@@ -20,6 +21,9 @@ interface Options {
 }
 
 const labels: Record<string, string> = {
+  'users.view': 'عرض الحسابات',
+  'users.manage': 'تعديل الحسابات',
+  'users.password.reset': 'إعادة تعيين كلمات المرور',
   'facilities.view': 'عرض المنشآت',
   'facilities.create': 'إضافة منشآت',
   'facilities.update': 'تعديل المنشآت',
@@ -41,6 +45,7 @@ const labels: Record<string, string> = {
   'registry.link': 'ربط الهوية بمنشأة',
 }
 const permissionGroups: { title: string; icon: LucideIcon; keys: string[] }[] = [
+  { title: 'الحسابات', icon: UsersRound, keys: ['users.view', 'users.manage', 'users.password.reset'] },
   { title: 'المنشآت', icon: Building2, keys: ['facilities.view', 'facilities.create', 'facilities.update', 'facilities.delete'] },
   { title: 'مديرو المنشآت', icon: UsersRound, keys: ['managers.view', 'managers.assign', 'managers.revoke'] },
   { title: 'الإحصاءات', icon: BarChart3, keys: ['statistics.view'] },
@@ -68,7 +73,14 @@ function PermissionPicker({ permissions, onChange }: { permissions: Record<strin
       <div className="grid gap-2 sm:grid-cols-2">{keys.map((key) => {
         const active = permissions[key] === true
         return <button key={key} type="button" role="switch" aria-checked={active}
-          onClick={() => onChange({ ...permissions, [key]: !active })}
+  onClick={() => {
+    const next = { ...permissions, [key]: !active }
+    if (!active && key === 'users.password.reset') next['users.manage'] = next['users.view'] = true
+    if (!active && key === 'users.manage') next['users.view'] = true
+    if (active && key === 'users.view') { next['users.manage'] = false; next['users.password.reset'] = false }
+    if (active && key === 'users.manage') next['users.password.reset'] = false
+    onChange(next)
+  }}
           className={`flex min-h-14 items-center justify-between gap-3 rounded-xl border px-3 py-3 text-right text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 ${active ? 'border-teal-300 bg-teal-50 text-teal-900' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}>
           <span>{labels[key]}</span><ToggleTrack active={active} />
         </button>
@@ -94,7 +106,8 @@ export function MinistryScopePage() {
   const [sort, setSort] = useState('name-asc')
   const [expanded, setExpanded] = useState<number[]>([])
   const [page, setPage] = useState(1)
-  const pageSize = 8
+  const { pageSize, changePageSize } = useTablePageSize(() => setPage(1))
+
   const governorateNames = useMemo(() => new Map(options.governorates.map((item) => [item.id, item])), [options.governorates])
   const groups = useMemo(() => {
     const users = new Map(options.users.map((user) => [user.id, { ...user, scopes: [] as Scope[] }]))
@@ -222,11 +235,7 @@ export function MinistryScopePage() {
           </article>
         })}
       </div>
-      {pageCount > 1 && <div className="mt-4 flex items-center justify-between gap-2">
-        <span className="text-xs text-slate-500">صفحة {currentPage} من {pageCount}</span>
-        <div className="flex gap-2"><SecondaryButton disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>السابق</SecondaryButton>
-          <SecondaryButton disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}>التالي</SecondaryButton></div>
-      </div>}
+        <TablePagination page={currentPage} total={filtered.length} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={changePageSize} />
     </Panel>
     {open && <Modal title="نطاق صلاحيات المحافظة" onClose={() => { if (!saving) setOpen(false) }}>
       <form onSubmit={save} className="space-y-4">

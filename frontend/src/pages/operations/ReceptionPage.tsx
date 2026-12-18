@@ -1,3 +1,4 @@
+import { TablePagination, useTablePageSize } from '../../components/TablePagination'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { CalendarDays, Clock3, Plus, RefreshCw, Search } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -65,6 +66,7 @@ export function ReceptionPage() {
   const [input, setInput] = useState('')
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
+  const { pageSize, changePageSize } = useTablePageSize(() => setPage(1))
   const [data, setData] = useState<QueueData | null>(null)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
@@ -88,13 +90,13 @@ export function ReceptionPage() {
     if (!quiet) setLoading(true)
     try {
       const { data: result } = await apiClient.get<QueueData>('/api/operations/appointments/queue/', {
-        params: { date: day || undefined, department: department || undefined, status: status || undefined, search: search || undefined, page },
+        params: { date: day || undefined, department: department || undefined, status: status || undefined, search: search || undefined, page, page_size: pageSize },
       })
       if (current === sequence.current) { setData(result); setError('') }
     } catch (requestError) {
       if (current === sequence.current) setError(getApiErrorMessage(requestError))
     } finally { if (current === sequence.current) setLoading(false) }
-  }, [day, department, status, search, page])
+  }, [day, department, status, search, page, pageSize])
 
   useEffect(() => {
     void load()
@@ -252,11 +254,7 @@ export function ReceptionPage() {
             {canManage && item.status === 'scheduled' && <SecondaryButton onClick={() => void openBooking(item)}>تعديل الموعد</SecondaryButton>}
           </div>
         </article>)}
-        <div className="flex items-center justify-between">
-          <span className="text-sm text-slate-500">صفحة {page} · {data.count} موعد</span>
-          <div className="flex gap-2"><SecondaryButton disabled={!data.previous || loading} onClick={() => setPage((value) => value - 1)}>السابق</SecondaryButton>
-            <SecondaryButton disabled={!data.next || loading} onClick={() => setPage((value) => value + 1)}>التالي</SecondaryButton></div>
-        </div>
+        <TablePagination page={page} total={data.count} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={changePageSize} disabled={loading} />
       </section>
     </>}
     {loading && <p className="text-sm text-slate-500">جارٍ تحميل القائمة…</p>}

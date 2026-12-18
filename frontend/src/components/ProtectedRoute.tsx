@@ -13,12 +13,15 @@ export function LoadingScreen() {
 }
 
 export function ProtectedRoute() {
-  const { isAuthenticated, isLoading } = useAuth()
+  const { isAuthenticated, isLoading, user } = useAuth()
   const location = useLocation()
 
   if (isLoading) return <LoadingScreen />
   if (!isAuthenticated) {
     return <Navigate to="/login" replace state={{ from: location.pathname }} />
+  }
+  if (user?.must_change_password && location.pathname !== '/account-settings') {
+    return <Navigate to="/account-settings" replace />
   }
   return <Outlet />
 }

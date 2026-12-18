@@ -82,6 +82,12 @@ class TenantContextMiddleware(MiddlewareMixin):
                     is_ministry_staff=True,
                 ).exists()
             set_is_ministry_staff(is_ministry_staff)
+            if user_id and request.path_info.startswith('/api/') and request.path_info not in {
+                '/api/auth/me/', '/api/auth/change-password/', '/api/auth/refresh/', '/api/auth/login/',
+            } and User.objects.filter(pk=user_id, must_change_password=True).exists():
+                response = JsonResponse({'detail': 'يجب تغيير كلمة المرور أولًا.'}, status=403)
+                self._finish_request_context(request, (None, None, None))
+                return response
             if user_id and tenant_id and not is_ministry_staff and request.path_info.startswith('/api/'):
                 from core.models import Organization
                 is_superuser = User.objects.filter(pk=user_id, is_superuser=True).exists()
@@ -95,6 +101,9 @@ class TenantContextMiddleware(MiddlewareMixin):
                 allowed = (
                     re.fullmatch(r'/api/patients/portal/(?:access-history/|notifications/(?:read-all/|\d+/read/)?|requests/\d+/decision/|consents/\d+/revoke/)?', path)
                     and request.method in {'GET', 'POST', 'HEAD', 'OPTIONS'}
+                ) or (
+                    re.fullmatch(r'/api/auth/users/(?:\d+/(?:status/|reset-password/))?', path)
+                    and request.method in {'GET', 'PATCH', 'POST', 'HEAD', 'OPTIONS'}
                 ) or (
                     path in {'/api/auth/me/', '/api/auth/change-password/', '/api/auth/refresh/', '/api/auth/login/'}
                     and request.method in {'GET', 'POST'}

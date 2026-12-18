@@ -62,6 +62,7 @@ class User(AbstractBaseUser):
     is_ministry_staff = models.BooleanField(default=False)
     is_superuser = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)
+    must_change_password = models.BooleanField(default=False)
     deleted_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -306,7 +307,7 @@ class Membership(models.Model):
             return {}
         effective = (self.extra_permissions or {}).copy()
         for mg in self.membership_groups.select_related('permission_group').filter(
-            permission_group__deleted_at__isnull=True,
+            permission_group__deleted_at__isnull=True, permission_group__is_active=True,
         ):
             pg_perms = mg.permission_group.permissions or {}
             effective.update(pg_perms)

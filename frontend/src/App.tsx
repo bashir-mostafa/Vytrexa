@@ -28,7 +28,6 @@ import { MinistryGovernoratesPage } from './pages/ministry/MinistryGovernoratesP
 import { MinistryAdministrativeUnitsPage } from './pages/ministry/MinistryAdministrativeUnitsPage'
 import { MinistryScopePage } from './pages/ministry/MinistryScopePage'
 import { MinistryLicensesPage } from './pages/ministry/MinistryLicensesPage'
-import { MinistryPermissionGroupsPage } from './pages/ministry/MinistryPermissionGroupsPage'
 import { FacilityDetailsPage } from './pages/ministry/FacilityDetailsPage'
 import { MinistryDepartmentsPage } from './pages/ministry/MinistryDepartmentsPage'
 import { AccountsManagementPage } from './pages/accounts/AccountsManagementPage'
@@ -149,7 +148,7 @@ export default function App() {
           <Route path="/ministry-professionals" element={<PermissionGuard requiredPermissions={['ministry.view']}><MinistryProfessionalsPage /></PermissionGuard>} />
           <Route path="/ministry-licenses" element={<PermissionGuard requiredPermissions={['ministry.view']}><MinistryLicensesPage /></PermissionGuard>} />
           <Route path="/ministry-accounts" element={<PermissionGuard requiredPermissions={['ministry.view']}><AccountsManagementPage /></PermissionGuard>} />
-          <Route path="/ministry-permission-groups" element={<PermissionGuard requiredPermissions={['ministry.view']}><MinistryPermissionGroupsPage /></PermissionGuard>} />
+          <Route path="/ministry-permission-groups" element={<Navigate to="/ministry-accounts?tab=groups" replace />} />
           <Route path="/ministry-audit" element={<PermissionGuard requiredPermissions={['audit.view']}><AuditLogsPage /></PermissionGuard>} />
           <Route path="/ministry-facilities/:id" element={<PermissionGuard requiredPermissions={['facilities.view']}><FacilityDetailsPage /></PermissionGuard>} />
           <Route path="/ministry-governance/facilities/:id" element={<PermissionGuard requiredPermissions={['facilities.view']}><FacilityDetailsPage /></PermissionGuard>} />

@@ -1,5 +1,6 @@
 import { KeyRound, UserRound } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
+import { useNavigate } from 'react-router-dom'
 import axios from 'axios'
 import { apiClient, getApiErrorMessage } from '../api/client'
 import {
@@ -37,6 +38,7 @@ function passwordErrorMessage(error: unknown): string {
 
 export function AccountSettingsPage() {
   const auth = useAuth()
+  const navigate = useNavigate()
   const [form, setForm] = useState<PasswordForm>(emptyPasswordForm)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
@@ -65,6 +67,8 @@ export function AccountSettingsPage() {
       await apiClient.post('/api/auth/change-password/', form)
       setForm(emptyPasswordForm)
       setSuccess('تم تغيير كلمة المرور بنجاح.')
+      await auth.refresh()
+      if (auth.user?.must_change_password) navigate('/', { replace: true })
     } catch (requestError) {
       setError(passwordErrorMessage(requestError))
     } finally {

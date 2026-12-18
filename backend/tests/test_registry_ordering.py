@@ -21,7 +21,11 @@ def test_registry_ordering_applies_before_pagination(ministry_world):
     first = client.get(url, {'search': suffix, 'ordering': '-vytrexa_uid'})
     assert first.status_code == 200
     assert first.data['count'] == 12
+    assert len(first.data['results']) == 10
     assert first.data['results'][0]['vytrexa_uid'].endswith('-11')
     second = client.get(url, {'search': suffix, 'ordering': '-vytrexa_uid', 'page': 2})
     assert second.data['results'][0]['vytrexa_uid'].endswith('-01')
+    expanded = client.get(url, {'search': suffix, 'ordering': '-vytrexa_uid', 'page_size': 20})
+    assert expanded.status_code == 200
+    assert len(expanded.data['results']) == 12
     assert client.get(url, {'ordering': 'invalid_field'}).status_code == 200

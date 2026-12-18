@@ -1,3 +1,4 @@
+import { TablePagination, useTablePageSize } from '../../components/TablePagination'
 import { ModernSelect } from '../../components/ModernSelect'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import axios from 'axios'
@@ -50,6 +51,7 @@ export function DiagnosticsPage() {
   const [orders, setOrders] = useState<LabWorkOrder[]>([])
   const [results, setResults] = useState<LabResult[]>([])
   const [page, setPage] = useState(1)
+  const { pageSize, changePageSize } = useTablePageSize(() => setPage(1))
   const [pageInfo, setPageInfo] = useState<WorklistPage | null>(null)
   const [searchInput, setSearchInput] = useState('')
   const [search, setSearch] = useState('')
@@ -75,7 +77,7 @@ export function DiagnosticsPage() {
     setLoadError('')
     try {
       const { data } = await apiClient.get<WorklistPage>('/api/diagnostics/results/worklist/', {
-        params: { page, search: search || undefined, status: statusFilter || undefined },
+        params: { page, page_size: pageSize, search: search || undefined, status: statusFilter || undefined },
       })
       setPageInfo(data); setOrders(data.results)
       setResults(data.results.flatMap((order) => order.results))
@@ -84,7 +86,7 @@ export function DiagnosticsPage() {
     } finally {
       setLoading(false)
     }
-  }, [page, search, statusFilter])
+  }, [page, pageSize, search, statusFilter])
 
   useEffect(() => {
     void loadData()
@@ -342,13 +344,7 @@ export function DiagnosticsPage() {
           </div>
         )}
       </Panel>
-      {pageInfo && <div className="flex items-center justify-between">
-        <span className="text-sm text-slate-500">صفحة {page} · {pageInfo.count} طلب</span>
-        <div className="flex gap-2">
-          <SecondaryButton disabled={!pageInfo.previous || loading} onClick={() => setPage((value) => value - 1)}>السابق</SecondaryButton>
-          <SecondaryButton disabled={!pageInfo.next || loading} onClick={() => setPage((value) => value + 1)}>التالي</SecondaryButton>
-        </div>
-      </div>}
+      {pageInfo && <TablePagination page={page} total={pageInfo.count} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={changePageSize} disabled={loading} />}
       {historyResult && <Modal title="سجل تصحيحات النتيجة" onClose={() => setHistoryResult(null)}>
         {actionError && <ErrorAlert>{actionError}</ErrorAlert>}
         {saving ? <p>جارٍ التحميل…</p> : revisions.length === 0 ? <p>لا توجد تصحيحات محفوظة.</p> :

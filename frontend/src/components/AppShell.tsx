@@ -198,7 +198,7 @@ export function AppShell() {
         </header>
 
         <RouteBreadcrumbs />
-        <main className="mx-auto w-full min-w-0 max-w-[1500px] px-4 py-7 sm:px-7 sm:py-9 lg:px-10">
+        <main className={`mx-auto w-full min-w-0 px-4 py-7 sm:px-7 sm:py-9 lg:px-10 ${['/ministry-accounts', '/accounts-management', '/ministry-professionals', '/ministry-licenses'].includes(location.pathname) ? 'max-w-none' : 'max-w-[1500px]'}`}>
           <Outlet />
         </main>
       </div>

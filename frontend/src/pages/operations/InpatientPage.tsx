@@ -1,3 +1,4 @@
+import { TablePagination, useTablePageSize } from '../../components/TablePagination'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { apiClient, getApiErrorMessage } from '../../api/client'
 import { ModernSelect } from '../../components/ModernSelect'
@@ -25,6 +26,7 @@ export function InpatientPage() {
   const [wards, setWards] = useState<Ward[]>([])
   const [stats, setStats] = useState<Stats | null>(null)
   const [page, setPage] = useState(1)
+  const { pageSize, changePageSize } = useTablePageSize(() => setPage(1))
   const [count, setCount] = useState(0)
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('')
@@ -50,13 +52,13 @@ export function InpatientPage() {
   const load = useCallback(async () => {
     try {
       const [list, bedList, wardList, metrics] = await Promise.all([
-        apiClient.get<Page>('/api/operations/bed-admissions/worklist/', { params: { page, patient: filter } }),
+        apiClient.get<Page>('/api/operations/bed-admissions/worklist/', { params: { page, page_size: pageSize, patient: filter } }),
         apiClient.get<Bed[]>('/api/operations/beds/'), apiClient.get<Ward[]>('/api/operations/wards/'),
         apiClient.get<Stats>('/api/operations/bed-admissions/statistics/'),
       ])
       setRows(list.data.results); setCount(list.data.count); setBeds(bedList.data); setWards(wardList.data); setStats(metrics.data)
     } catch (e) { setError(getApiErrorMessage(e)) }
-  }, [page, filter])
+  }, [page, pageSize, filter])
   const selectedId = selected?.id
   const details = useCallback(async () => {
     if (!selectedId) return
@@ -118,7 +120,7 @@ export function InpatientPage() {
           <div><p className="font-semibold">مريض #{r.patient} · {bedName(r.bed)}</p><p className="text-xs text-slate-500">زيارة #{r.encounter} · {formatDateTime(r.admitted_at)}</p></div>
           <SecondaryButton onClick={() => { setSelected(r); setNotes([]); setMovements([]); setError('') }}>تفاصيل الإقامة</SecondaryButton>
         </article>)}
-      <div className="flex items-center gap-3"><SecondaryButton disabled={page === 1} onClick={() => setPage(page - 1)}>السابق</SecondaryButton><span>صفحة {page}</span><SecondaryButton disabled={page * 25 >= count} onClick={() => setPage(page + 1)}>التالي</SecondaryButton></div>
+      <TablePagination page={page} total={count} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={changePageSize} />
     </Panel>
     {selected && <Panel title={`إقامة المريض #${selected.patient}`}>
       {movements.map((m) => <p key={m.id} className="text-sm">نقل من {bedName(m.from_bed)} إلى {bedName(m.to_bed)} · {m.reason} · {formatDateTime(m.created_at)}</p>)}

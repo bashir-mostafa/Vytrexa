@@ -4,7 +4,7 @@ from django.utils import timezone
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
-from rest_framework.pagination import PageNumberPagination
+from config.pagination import TablePagination
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
@@ -89,8 +89,7 @@ class LabResultViewSet(
             if selected_status not in dict(ClinicalOrder.STATUS_CHOICES):
                 raise ValidationError({'status': 'حالة الطلب غير معروفة.'})
             orders = orders.filter(status=selected_status)
-        paginator = PageNumberPagination()
-        paginator.page_size = 25
+        paginator = TablePagination()
         page = paginator.paginate_queryset(orders, request, view=self)
         results_by_order = {}
         results = LabResult.all_objects.filter(

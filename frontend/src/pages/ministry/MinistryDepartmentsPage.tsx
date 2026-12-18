@@ -1,3 +1,4 @@
+import { TablePagination, useTablePageSize } from '../../components/TablePagination'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Layers3, Plus, Search } from 'lucide-react'
 import { apiClient, getApiErrorMessage } from '../../api/client'
@@ -59,7 +60,8 @@ export function MinistryDepartmentsPage() {
   }
   const matches = (catalog?.results ?? []).filter((row) => row.name.toLocaleLowerCase('ar').includes(query.trim().toLocaleLowerCase('ar')))
   const sorted = sortTableRows(matches, sort, (row) => [row.name])
-  const pageCount = Math.max(1, Math.ceil(sorted.length / 10))
+  const { pageSize, changePageSize } = useTablePageSize(() => setPage(1))
+  const pageCount = Math.max(1, Math.ceil(sorted.length / pageSize))
   const currentPage = Math.min(page, pageCount)
   return <div dir="rtl" className="space-y-5">
     <PageHeader eyebrow="إدارة المنشآت" title="الأقسام الرئيسية" description="سجل أسماء الأقسام المتاحة للاختيار من داخل صفحة كل منشأة."
@@ -76,7 +78,7 @@ export function MinistryDepartmentsPage() {
         <DataTable className="min-w-[320px] text-sm" sortableColumns={[0]} sort={sort}
           onSortChange={(next) => { setSort(next); setPage(1) }}>
           <thead><tr><th>اسم القسم</th><th>الحالة</th>{catalog?.can_rename && <th>الإجراءات</th>}</tr></thead>
-          <tbody>{sorted.slice((currentPage - 1) * 10, currentPage * 10).map((row) => <tr key={row.id}>
+          <tbody>{sorted.slice((currentPage - 1) * pageSize, currentPage * pageSize).map((row) => <tr key={row.id}>
             <td><div className="flex items-center gap-3"><span className="grid h-9 w-9 place-items-center rounded-lg bg-teal-50 text-teal-700"><Layers3 size={17} /></span><span className="font-semibold">{row.name}</span></div></td>
             <td><StatusBadge value={row.is_active ? 'active' : 'inactive'} /></td>
             {catalog?.can_rename && <td><div className="flex gap-2">
@@ -89,9 +91,7 @@ export function MinistryDepartmentsPage() {
         </DataTable>
       </div>
       {!matches.length && catalog && <EmptyState title="لا توجد أقسام مطابقة" description="أضف اسم قسم أو غيّر البحث." />}
-      <div className="mt-4 flex items-center justify-between gap-3 text-sm text-slate-600"><span>صفحة {currentPage} من {pageCount}</span>
-        <div className="flex gap-2"><SecondaryButton disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>السابق</SecondaryButton>
-          <SecondaryButton disabled={currentPage >= pageCount} onClick={() => setPage(currentPage + 1)}>التالي</SecondaryButton></div></div>
+      <TablePagination page={currentPage} total={sorted.length} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={changePageSize} />
     </Panel>
     {open && <Modal title={editing ? 'تعديل اسم القسم المشترك' : 'إضافة اسم قسم'} onClose={() => { if (!busy) setOpen(false) }}>
       <form className="space-y-4" onSubmit={(event) => void save(event)}>

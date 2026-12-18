@@ -15,27 +15,58 @@ import secrets
 import string
 
 
+def validate_membership_requirements(attrs, instance=None):
+    from accounts.permission_presets import missing_permission_requirements
+    group_ids = attrs.get('permission_group_ids')
+    if group_ids is None and instance:
+        group_ids = instance.membership_groups.values_list('permission_group_id', flat=True)
+    permissions = dict(attrs.get('extra_permissions', instance.extra_permissions if instance else {}) or {})
+    for group_permissions in PermissionGroup.all_objects.filter(
+        pk__in=group_ids or [], is_active=True, deleted_at__isnull=True,
+    ).values_list('permissions', flat=True):
+        permissions.update(group_permissions or {})
+    missing = missing_permission_requirements(permissions)
+    if missing:
+        raise serializers.ValidationError({'extra_permissions': f'فعّل الصلاحيات المطلوبة أولًا: {missing}.'})
+
+
 class UserSerializer(serializers.ModelSerializer):
     """Serializer for User model."""
     
     organization_name = serializers.CharField(source='organization.name', read_only=True)
+    organization_governorate = serializers.CharField(source='organization.governorate', read_only=True)
     default_department_name = serializers.CharField(source='default_department.name', read_only=True)
     memberships = serializers.SerializerMethodField()
+    governorate_scopes = serializers.SerializerMethodField()
     
     class Meta:
         model = User
         fields = [
             'id', 'username', 'email', 'full_name', 'national_id', 'is_ministry_staff',
             'is_superuser',
-            'is_active', 'organization', 'organization_name',
+            'is_active', 'must_change_password', 'organization', 'organization_name', 'organization_governorate',
             'default_department', 'default_department_name',
-            'memberships', 'deleted_at', 'created_at', 'updated_at'
+            'memberships', 'governorate_scopes', 'deleted_at', 'created_at', 'updated_at'
         ]
-        read_only_fields = ['id', 'created_at', 'updated_at', 'memberships']
+        read_only_fields = ['id', 'created_at', 'updated_at', 'memberships', 'must_change_password']
     
     def get_memberships(self, obj):
         active_memberships = obj.memberships.filter(is_active=True, deleted_at__isnull=True)
+        request = self.context.get('request')
+        actor = getattr(request, 'user', None)
+        if actor and not (actor.is_superuser or actor.is_ministry_staff):
+            active_memberships = active_memberships.filter(organization_id=get_current_tenant_id())
+        elif actor and actor.is_ministry_staff and not actor.is_superuser:
+            from accounts.governorate_access import allowed_governorates
+            active_memberships = active_memberships.filter(organization__governorate__in=allowed_governorates(actor, 'users.view'))
         return MembershipSerializer(active_memberships, many=True, context=self.context).data
+
+    def get_governorate_scopes(self, obj):
+        actor = getattr(self.context.get('request'), 'user', None)
+        if not obj.is_ministry_staff or not actor or not (actor.is_superuser or actor.is_ministry_staff):
+            return []
+        return list(obj.governorate_scopes.filter(is_active=True, governorate__is_active=True)
+                    .order_by('governorate__name').values_list('governorate__name', flat=True))
 
 
 class UserCreateSerializer(serializers.ModelSerializer):
@@ -115,7 +146,8 @@ class ChangePasswordSerializer(serializers.Serializer):
     def save(self, **kwargs):
         user = self.context['request'].user
         user.set_password(self.validated_data['new_password'])
-        user.save(update_fields=['password', 'updated_at'])
+        user.must_change_password = False
+        user.save(update_fields=['password', 'must_change_password', 'updated_at'])
         return user
 
 
@@ -333,6 +365,11 @@ class PermissionGroupSerializer(serializers.ModelSerializer):
         ]
 
     def validate(self, attrs):
+        if 'permissions' in attrs:
+            from accounts.permission_presets import missing_permission_requirements
+            missing = missing_permission_requirements(attrs['permissions'])
+            if missing:
+                raise serializers.ValidationError({'permissions': f'فعّل الصلاحيات المطلوبة أولًا: {missing}.'})
         request = self.context.get('request')
         actor = getattr(request, 'user', None)
         if not actor or actor.is_superuser or actor.is_ministry_staff:
@@ -396,6 +433,7 @@ class MembershipSerializer(serializers.ModelSerializer):
     user_email = serializers.CharField(source='user.email', read_only=True)
     user_name = serializers.CharField(source='user.full_name', read_only=True)
     organization_name = serializers.CharField(source='organization.name', read_only=True)
+    organization_governorate = serializers.CharField(source='organization.governorate', read_only=True)
     permission_groups = MembershipGroupSerializer(source='membership_groups', many=True, read_only=True)
     effective_permissions = serializers.SerializerMethodField()
     permission_group_ids = serializers.ListField(
@@ -415,7 +453,7 @@ class MembershipSerializer(serializers.ModelSerializer):
         model = Membership
         fields = [
             'id', 'user', 'user_email', 'user_name', 'organization',
-            'organization_name', 'department', 'department_ids', 'department_names',
+            'organization_name', 'organization_governorate', 'department', 'department_ids', 'department_names',
             'extra_permissions', 'is_active',
             'is_primary', 'permission_groups', 'effective_permissions',
             'permission_group_ids', 'deleted_at', 'created_at', 'updated_at'
@@ -444,15 +482,19 @@ class MembershipSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({'department_ids': 'All departments must belong to the membership organization.'})
         group_ids = attrs.get('permission_group_ids')
         if group_ids is not None and organization:
+            existing_ids = set(self.instance.membership_groups.values_list('permission_group_id', flat=True)) if self.instance else set()
             groups = PermissionGroup.all_objects.filter(pk__in=group_ids, deleted_at__isnull=True).filter(
                 Q(organization=organization) | Q(organization__isnull=True)
+            ).filter(
+                Q(is_active=True) | Q(pk__in=existing_ids)
             )
             if groups.count() != len(group_ids):
-                raise serializers.ValidationError({'permission_group_ids': 'Each permission group must belong to this organization or be global.'})
+                raise serializers.ValidationError({'permission_group_ids': 'اختر مجموعات نشطة تابعة للمنشأة أو مجموعات عامة.'})
         if self.instance and organization and Membership.objects.filter(
             user=self.instance.user, organization=organization, deleted_at__isnull=True,
         ).exclude(pk=self.instance.pk).exists():
             raise serializers.ValidationError({'organization': 'This user already has a membership in the selected organization.'})
+        validate_membership_requirements(attrs, self.instance)
         return attrs
 
     def _validate_no_privilege_escalation(self, attrs):
@@ -472,7 +514,7 @@ class MembershipSerializer(serializers.ModelSerializer):
         if group_ids is None and self.instance:
             group_ids = list(self.instance.membership_groups.values_list('permission_group_id', flat=True))
         if group_ids:
-            for permissions in PermissionGroup.all_objects.filter(pk__in=group_ids, deleted_at__isnull=True).values_list('permissions', flat=True):
+            for permissions in PermissionGroup.all_objects.filter(pk__in=group_ids, deleted_at__isnull=True, is_active=True).values_list('permissions', flat=True):
                 requested.update(permissions or {})
         forbidden = sorted(code for code, enabled in requested.items() if enabled and not actor_permissions.get(code, False))
         if forbidden:
@@ -551,6 +593,7 @@ class MembershipCreateSerializer(serializers.ModelSerializer):
             groups = PermissionGroup.all_objects.filter(
                 pk__in=group_ids,
                 deleted_at__isnull=True,
+                is_active=True,
             ).filter(
                 Q(organization=organization) | Q(organization__isnull=True)
             )
@@ -563,6 +606,7 @@ class MembershipCreateSerializer(serializers.ModelSerializer):
         departments = attrs.get('departments', [])
         if any(department.organization_id != organization.id for department in departments):
             raise serializers.ValidationError({'department_ids': 'All departments must belong to the selected organization.'})
+        validate_membership_requirements(attrs)
         return attrs
 
     @transaction.atomic
@@ -693,10 +737,11 @@ class UserOnboardSerializer(serializers.Serializer):
         group_ids = attrs.get('permission_group_ids', [])
         if organization_id and group_ids:
             valid_group_count = PermissionGroup.all_objects.filter(
-                pk__in=group_ids, deleted_at__isnull=True,
+                pk__in=group_ids, deleted_at__isnull=True, is_active=True,
             ).filter(Q(organization_id=organization_id) | Q(organization__isnull=True)).count()
             if valid_group_count != len(set(group_ids)):
                 raise serializers.ValidationError({'permission_group_ids': 'توجد مجموعة صلاحيات غير صالحة لهذه المنشأة.'})
+        validate_membership_requirements(attrs)
 
         # Check if user exists
         email = attrs.get('email')
@@ -765,7 +810,8 @@ class UserOnboardSerializer(serializers.Serializer):
                 is_active=True,
             )
             user.set_password(password)
-            user.save(update_fields=['password'])
+            user.must_change_password = must_change_password
+            user.save(update_fields=['password', 'must_change_password'])
         
         # Create membership if organization specified
         membership = None
@@ -919,6 +965,14 @@ class AdminPasswordResetSerializer(serializers.Serializer):
     
     new_password = serializers.CharField(write_only=True, min_length=8, required=False, allow_blank=True)
     must_change_password = serializers.BooleanField(default=True)
+
+    def validate_new_password(self, value):
+        if value:
+            try:
+                validate_password(value, user=self.instance)
+            except DjangoValidationError as error:
+                raise serializers.ValidationError(error.messages)
+        return value
     
     @transaction.atomic
     def save(self, **kwargs):
@@ -962,3 +1016,4 @@ class PermissionCatalogSerializer(serializers.Serializer):
     module = serializers.CharField()
     is_preset = serializers.BooleanField()
     preset_groups = serializers.ListField(child=serializers.CharField())
+    requires = serializers.ListField(child=serializers.CharField())

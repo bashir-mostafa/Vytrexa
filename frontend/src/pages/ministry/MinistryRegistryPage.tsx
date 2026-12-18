@@ -5,6 +5,7 @@ import { ModernSelect } from '../../components/ModernSelect'
 import { ErrorAlert, Modal, PageHeader, Panel, PrimaryButton, SecondaryButton, SuccessAlert } from '../../components/OperationalUI'
 import { HealthCardPrintDialog } from '../../components/HealthCardPrintDialog'
 import { DataTable, type TableSort } from '../../components/DataTable'
+import { TablePagination, useTablePageSize } from '../../components/TablePagination'
 import { PatientIdentityDialog } from '../../components/PatientIdentityDialog'
 import { TableAction } from '../../components/TableAction'
 import type { HealthCardData } from '../../components/HealthIdentityCards'
@@ -64,6 +65,7 @@ export function MinistryRegistryPage() {
   const canLink = hasPermission('registry.link')
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(1)
+  const { pageSize, changePageSize } = useTablePageSize(() => setPage(1))
   const [sort, setSort] = useState<TableSort>({ column: 1, direction: 'asc' })
   const [data, setData] = useState<Result | null>(null)
   const [organizations, setOrganizations] = useState<OrganizationOption[]>([])
@@ -129,13 +131,13 @@ export function MinistryRegistryPage() {
     let active = true
     const timer = window.setTimeout(() => {
       apiClient.get<Result>('/api/patients/national-registry/', { params: {
-        search: query, page, ordering: `${sort.direction === 'desc' ? '-' : ''}${registryOrderFields[sort.column]}`,
+        search: query, page, page_size: pageSize, ordering: `${sort.direction === 'desc' ? '-' : ''}${registryOrderFields[sort.column]}`,
       } })
         .then(({ data: result }) => { if (active) setData(result) })
         .catch((requestError) => { if (active) setError(getApiErrorMessage(requestError)) })
     }, 250)
     return () => { active = false; window.clearTimeout(timer) }
-  }, [canView, query, page, refresh, sort])
+  }, [canView, query, page, pageSize, refresh, sort])
 
   useEffect(() => {
     let active = true
@@ -303,10 +305,7 @@ export function MinistryRegistryPage() {
         </DataTable>
       </div>
       {data?.count === 0 && <p className="py-4 text-sm text-slate-500">لا توجد هويات مطابقة.</p>}
-      <div className="mt-4 flex items-center justify-between text-sm"><span>{data?.count ?? 0} نتيجة · صفحة {page}</span>
-        <div className="flex gap-2"><SecondaryButton disabled={!data?.previous} onClick={() => setPage(page - 1)}>السابق</SecondaryButton>
-          <SecondaryButton disabled={!data?.next} onClick={() => setPage(page + 1)}>التالي</SecondaryButton></div>
-      </div>
+      <TablePagination page={page} total={data?.count ?? 0} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={changePageSize} />
     </Panel>}
     {formOpen && <Modal title={editing ? 'تعديل الهوية الوطنية' : 'تسجيل هوية وطنية'} onClose={() => { if (!saving) setFormOpen(false) }}>
       <form onSubmit={(event) => void save(event)} className="space-y-4">

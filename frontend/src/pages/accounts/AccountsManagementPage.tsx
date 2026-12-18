@@ -1,13 +1,17 @@
 import { ModernSelect } from '../../components/ModernSelect'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useFacilityTypeLabel } from '../../hooks/useFacilityTypeLabel'
 import type { FormEvent } from 'react'
-import { ArrowDown, ArrowUp, ArrowUpDown, Loader2, Plus, Search, Users } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpDown, KeyRound, Loader2, Plus, Search, Users } from 'lucide-react'
 import { apiClient, getApiErrorMessage } from '../../api/client'
 import { useAuth } from '../../context/AuthContext'
 import type { OrganizationInfo } from '../../types/auth'
 import { AccountMembershipEditor } from './AccountMembershipEditor'
 import { TableAction } from '../../components/TableAction'
+import { TablePagination, useTablePageSize } from '../../components/TablePagination'
+import { PermissionGroupsManager } from '../../components/PermissionGroupsManager'
+import { EditAccountDialog } from './EditAccountDialog'
 
 interface UserAccount {
   id: number
@@ -19,10 +23,13 @@ interface UserAccount {
   is_ministry_staff: boolean
   is_superuser?: boolean
   organization_name?: string | null
+  organization_governorate?: string | null
   default_department_name?: string | null
   default_department?: number | null
   created_at: string
   deleted_at?: string | null
+  memberships?: { id: number; organization: number; organization_name: string; organization_governorate: string; department_names: string[]; is_primary: boolean }[]
+  governorate_scopes?: string[]
 }
 
 type RoleFilter = 'all' | 'superadmin' | 'ministry' | 'facility' | 'none'
@@ -51,12 +58,14 @@ interface CreateForm {
 interface DepartmentOption {
   id: number
   name: string
+  organization_id: number
 }
 
 interface PermissionGroupOption {
   id: number
   name: string
   organization: number | null
+  is_active: boolean
 }
 
 interface OnboardResponse {
@@ -80,7 +89,15 @@ interface PendingAction {
 
 export function AccountsManagementPage() {
   const getTypeLabel = useFacilityTypeLabel()
-  const { is_superuser } = useAuth()
+  const { is_superuser, is_ministry_staff, hasPermission, hasGovernoratePermission, user, refresh } = useAuth()
+  const canManageAccounts = is_superuser || hasPermission('users.manage')
+  const canResetPassword = is_superuser || hasPermission('users.password.reset')
+  const canManageMemberships = is_superuser || (!is_ministry_staff && hasPermission('memberships.manage'))
+  const canManageGroups = is_superuser || (!is_ministry_staff && hasPermission('permissions.manage'))
+  const [searchParams, setSearchParams] = useSearchParams()
+  const showGroups = searchParams.get('tab') === 'groups' && canManageGroups
+  const [accountDialog, setAccountDialog] = useState<{ account: UserAccount; reset: boolean } | null>(null)
+  const requestSequence = useRef(0)
 
   const [users, setUsers] = useState<UserAccount[]>([])
   const [loading, setLoading] = useState(true)
@@ -89,6 +106,8 @@ export function AccountsManagementPage() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [roleFilter, setRoleFilter] = useState<RoleFilter>('all')
   const [orgFilter, setOrgFilter] = useState('')
+  const [governorateFilter, setGovernorateFilter] = useState('')
+  const [governorates, setGovernorates] = useState<string[]>([])
   const [deptFilter, setDeptFilter] = useState('')
   const [sortKey, setSortKey] = useState<'full_name' | 'email' | 'username' | 'national_id' | 'created_at' | 'is_active'>('full_name')
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc')
@@ -104,7 +123,7 @@ export function AccountsManagementPage() {
   const [editingAccount, setEditingAccount] = useState<UserAccount | null>(null)
   const [page, setPage] = useState(1)
   const [totalUsers, setTotalUsers] = useState(0)
-  const pageSize = 25
+  const { pageSize, changePageSize } = useTablePageSize(() => setPage(1))
   const [form, setForm] = useState<CreateForm>({
     full_name: '',
     username: '',
@@ -126,16 +145,15 @@ export function AccountsManagementPage() {
   })
 
   useEffect(() => {
+    setPage(1)
+  }, [searchQuery, statusFilter, roleFilter, orgFilter, deptFilter, governorateFilter, sortKey, sortDirection])
+
+  useEffect(() => {
     const timer = window.setTimeout(() => {
       void loadUsers()
     }, 300)
     return () => window.clearTimeout(timer)
-    setPage(1)
-  }, [searchQuery, statusFilter, roleFilter, orgFilter, deptFilter, sortKey, sortDirection])
-
-  useEffect(() => {
-    void loadUsers()
-  }, [page])
+  }, [searchQuery, statusFilter, roleFilter, orgFilter, deptFilter, governorateFilter, sortKey, sortDirection, page, pageSize])
 
   useEffect(() => {
     void (async () => {
@@ -154,7 +172,18 @@ export function AccountsManagementPage() {
     })()
   }, [])
 
+  useEffect(() => {
+    if (!is_superuser && !is_ministry_staff) return
+    void apiClient.get<{ name: string }[]>('/api/ministry/governorates/')
+      .then(({ data }) => setGovernorates(data.map((row) => row.name)))
+      .catch(() => { /* Organization affiliations remain available as filter options. */ })
+  }, [is_superuser, is_ministry_staff])
+
+  const governorateOptions = [...new Set([...governorates, ...organizations.map((org) => org.governorate ?? '').filter(Boolean)])]
+    .sort((a, b) => a.localeCompare(b, 'ar'))
+
   async function loadUsers() {
+    const sequence = ++requestSequence.current
     setLoading(true)
     setLoadError('')
     try {
@@ -167,6 +196,7 @@ export function AccountsManagementPage() {
       // users; including them for facility users is harmless (the backend
       // scopes the queryset to the active tenant either way).
       if (orgFilter) params.set('organization_id', orgFilter)
+      if (governorateFilter) params.set('governorate', governorateFilter)
       if (deptFilter) params.set('department_id', deptFilter)
       params.set('page', String(page))
       params.set('page_size', String(pageSize))
@@ -174,6 +204,7 @@ export function AccountsManagementPage() {
 
       const suffix = params.toString() ? `?${params.toString()}` : ''
       const response = await apiClient.get<UserAccount[] | PaginatedUsers>(`/api/auth/users/${suffix}`)
+      if (sequence !== requestSequence.current) return
       const payload = response.data
       if (Array.isArray(payload)) {
         setUsers(payload)
@@ -183,13 +214,12 @@ export function AccountsManagementPage() {
         setTotalUsers(payload.count)
       }
     } catch (error) {
-      setLoadError(getApiErrorMessage(error))
+      if (sequence === requestSequence.current) setLoadError(getApiErrorMessage(error))
     } finally {
-      setLoading(false)
+      if (sequence === requestSequence.current) setLoading(false)
     }
   }
 
-  const totalPages = Math.max(1, Math.ceil(totalUsers / pageSize))
 
   const visibleUsers = [...users].sort((a, b) => {
     const aValue = a[sortKey]
@@ -279,6 +309,7 @@ export function AccountsManagementPage() {
   }
 
   const relevantGroups = permissionGroups.filter((group) => {
+    if (!group.is_active) return false
     if (!form.organization_id) return group.organization === null
     return group.organization === null || group.organization === Number(form.organization_id)
   })
@@ -327,7 +358,7 @@ export function AccountsManagementPage() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="w-full min-w-0">
       <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-teal-700">
@@ -343,7 +374,7 @@ export function AccountsManagementPage() {
             </p>
           )}
         </div>
-        <button
+        {canManageAccounts && (!is_ministry_staff || is_superuser) && <button
           type="button"
           onClick={() => {
             setCreateError('')
@@ -352,8 +383,15 @@ export function AccountsManagementPage() {
           className="inline-flex items-center gap-2 rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-800"
         >
           <Plus size={16} aria-hidden="true" /> إنشاء حساب جديد
-        </button>
+        </button>}
       </header>
+
+      {canManageGroups && <div className="mb-5 flex gap-2 rounded-xl bg-slate-100 p-1">
+        {([['accounts', 'الحسابات'], ['groups', 'مجموعات الصلاحيات']] as const).map(([tab, label]) =>
+          <button key={tab} type="button" className={`rounded-lg px-4 py-2 text-sm font-semibold ${showGroups === (tab === 'groups') ? 'bg-white text-teal-800 shadow-sm' : 'text-slate-600'}`}
+            onClick={() => setSearchParams(tab === 'groups' ? { tab: 'groups' } : {})}>{label}</button>)}
+      </div>}
+      {showGroups ? <PermissionGroupsManager mode={is_ministry_staff ? 'ministry' : 'facility'} /> : <>
 
       {actionError && (
         <div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
@@ -396,10 +434,17 @@ export function AccountsManagementPage() {
           </label>
 
           <label className="text-xs font-semibold text-slate-500">
+            المحافظة
+            <ModernSelect value={governorateFilter} onChange={(event) => { setGovernorateFilter(event.target.value); setOrgFilter(''); setDeptFilter('') }} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal text-slate-800">
+              <option value="">كل المحافظات</option>
+              {governorateOptions.map((name) => <option key={name} value={name}>{name}</option>)}
+            </ModernSelect>
+          </label>
+          <label className="text-xs font-semibold text-slate-500">
             المنشأة
             <ModernSelect value={orgFilter} onChange={(event) => { setOrgFilter(event.target.value); setDeptFilter('') }} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal text-slate-800">
               <option value="">الكل</option>
-              {organizations.map((org) => (
+              {organizations.filter((org) => !governorateFilter || org.governorate === governorateFilter).map((org) => (
                 <option key={org.id} value={org.id}>{org.name}</option>
               ))}
             </ModernSelect>
@@ -409,7 +454,7 @@ export function AccountsManagementPage() {
             القسم / العيادة
             <ModernSelect value={deptFilter} onChange={(event) => setDeptFilter(event.target.value)} disabled={!orgFilter} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal text-slate-800 disabled:bg-slate-100">
               <option value="">الكل</option>
-              {departments.map((dept) => (
+              {departments.filter((dept) => String(dept.organization_id) === orgFilter).map((dept) => (
                 <option key={dept.id} value={dept.id}>{dept.name}</option>
               ))}
             </ModernSelect>
@@ -428,7 +473,12 @@ export function AccountsManagementPage() {
           </div>
         )}
         <div className="overflow-x-auto">
-          <table className="data-table min-w-[980px] w-full text-sm">
+          <table className="data-table min-w-[1080px] w-full text-sm">
+            <colgroup>
+              <col className="w-[19%]" /><col className="w-[10%]" /><col className="w-[9%]" />
+              <col className="w-[8%]" /><col className="w-[7%]" /><col className="w-[19%]" />
+              <col className="w-[10%]" /><col className="w-[18%]" />
+            </colgroup>
             <thead className="bg-slate-50 text-xs text-slate-500">
               <tr>
                 <Th label="الاسم الكامل" onClick={() => toggleSort('full_name')} active={sortKey === 'full_name'} direction={sortDirection} />
@@ -436,7 +486,7 @@ export function AccountsManagementPage() {
                 <Th label="الرقم الوطني" onClick={() => toggleSort('national_id')} active={sortKey === 'national_id'} direction={sortDirection} />
                 <th className="px-4 py-3 text-start font-semibold">الدور</th>
                 <Th label="الحالة" onClick={() => toggleSort('is_active')} active={sortKey === 'is_active'} direction={sortDirection} />
-                <th className="px-4 py-3 text-start font-semibold">المنشأة / القسم</th>
+                <th className="px-4 py-3 text-start font-semibold">المنشآت والمحافظات</th>
                 <Th label="تاريخ الإنشاء" onClick={() => toggleSort('created_at')} active={sortKey === 'created_at'} direction={sortDirection} />
                 <th className="px-4 py-3 text-start font-semibold">الإجراءات</th>
               </tr>
@@ -456,10 +506,12 @@ export function AccountsManagementPage() {
                 </tr>
               ) : visibleUsers.map((account) => {
                 const role = roleBadge(account)
+                const protectedAccount = !is_superuser && (account.is_superuser || (account.is_ministry_staff && account.id !== user?.id))
+                const canAct = (permission: string) => !protectedAccount && (is_superuser || !is_ministry_staff || account.id === user?.id || hasGovernoratePermission(permission, account.organization_governorate))
                 return (
                   <tr key={account.id} className="border-t border-slate-100 hover:bg-slate-50/70">
                     <td className="px-4 py-3"><p className="font-semibold text-slate-800">{account.full_name}</p>
-                      <p className="mt-1 text-xs text-slate-500"><bdi dir="ltr">{account.email}</bdi></p></td>
+                      <p className="mt-1 break-all text-xs text-slate-500"><bdi dir="ltr">{account.email}</bdi></p></td>
                     <td className="px-4 py-3 text-slate-600"><bdi dir="ltr">{account.username}</bdi></td>
                     <td className="px-4 py-3 text-slate-600">{account.national_id || '—'}</td>
                     <td className="px-4 py-3">
@@ -471,16 +523,27 @@ export function AccountsManagementPage() {
                       </span>
                     </td>
                     <td className="px-4 py-3 text-slate-600">
-                      {account.organization_name || '—'}
-                      <span className="block text-xs text-slate-400">{account.default_department_name || 'بدون قسم محدد'}</span>
+                      {account.memberships?.length ? <div className="space-y-2">
+                        {account.memberships.slice(0, 2).map((membership) => <div key={membership.id}>
+                          <p className="font-medium text-slate-800">{membership.organization_name} {membership.is_primary && <span className="text-xs text-teal-700">· أساسية</span>}</p>
+                          <p className="text-xs text-slate-500">{[membership.organization_governorate, membership.department_names?.join('، ')].filter(Boolean).join(' · ') || 'بدون قسم محدد'}</p>
+                        </div>)}
+                        {account.memberships.length > 2 && <details className="text-xs text-teal-700"><summary className="cursor-pointer">عرض {account.memberships.length - 2} ارتباطات إضافية</summary>
+                          {account.memberships.slice(2).map((membership) => <p key={membership.id} className="mt-1">{membership.organization_name} · {membership.organization_governorate}</p>)}
+                        </details>}
+                      </div> : <span className="text-xs text-slate-500">{account.organization_name || 'لا توجد عضوية نشطة'}</span>}
+                      {!!account.governorate_scopes?.length && <p className="mt-2 text-xs text-teal-700">نطاق الوزارة · {account.governorate_scopes.join('، ')}</p>}
                     </td>
                     <td className="px-4 py-3 text-slate-500">{new Date(account.created_at).toLocaleDateString('ar-EG')}</td>
                     <td className="px-4 py-3">
                       <div className="flex flex-wrap gap-1.5">
-                        {!account.deleted_at && <TableAction action="permissions" onClick={() => setEditingAccount(account)} />}
-                        <TableAction action={account.is_active ? 'deactivate' : 'activate'}
+                        {!account.deleted_at && canManageMemberships && <TableAction action="permissions" onClick={() => setEditingAccount(account)} />}
+                        {!account.deleted_at && canManageAccounts && canAct('users.manage') && <TableAction action="edit" onClick={() => setAccountDialog({ account, reset: false })} />}
+                        {!account.deleted_at && canResetPassword && canAct('users.password.reset') && <button type="button" className="table-action" title="إعادة تعيين كلمة المرور" aria-label="إعادة تعيين كلمة المرور"
+                          onClick={() => setAccountDialog({ account, reset: true })}><KeyRound size={16} /></button>}
+                        {!account.deleted_at && canManageAccounts && canAct('users.manage') && <><TableAction action={account.is_active ? 'deactivate' : 'activate'}
                           onClick={() => setPendingAction({ userId: account.id, username: account.username, kind: account.is_active ? 'deactivate' : 'activate' })} />
-                        <TableAction action="delete" label="حذف ناعم" onClick={() => setPendingAction({ userId: account.id, username: account.username, kind: 'soft-delete' })} />
+                        <TableAction action="delete" label="حذف ناعم" onClick={() => setPendingAction({ userId: account.id, username: account.username, kind: 'soft-delete' })} /></>}
                       </div>
                     </td>
                   </tr>
@@ -489,14 +552,7 @@ export function AccountsManagementPage() {
             </tbody>
           </table>
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-4 py-3 text-sm text-slate-600">
-          <span>عرض {totalUsers === 0 ? 0 : (page - 1) * pageSize + 1}–{Math.min(page * pageSize, totalUsers)} من {totalUsers}</span>
-          <div className="flex items-center gap-2">
-            <button type="button" disabled={page <= 1 || loading} onClick={() => setPage((current) => Math.max(1, current - 1))} className="rounded-lg border border-slate-200 px-3 py-1.5 disabled:opacity-40">السابق</button>
-            <span>صفحة {page} من {totalPages}</span>
-            <button type="button" disabled={page >= totalPages || loading} onClick={() => setPage((current) => Math.min(totalPages, current + 1))} className="rounded-lg border border-slate-200 px-3 py-1.5 disabled:opacity-40">التالي</button>
-          </div>
-        </div>
+        <TablePagination page={page} total={totalUsers} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={changePageSize} disabled={loading} />
       </section>
 
       {showCreate && (
@@ -584,6 +640,12 @@ export function AccountsManagementPage() {
       )}
 
       {editingAccount && <AccountMembershipEditor userId={editingAccount.id} userName={editingAccount.full_name} onClose={() => setEditingAccount(null)} onSaved={() => void loadUsers()} />}
+      {accountDialog && <EditAccountDialog account={accountDialog.account} reset={accountDialog.reset}
+        onClose={() => setAccountDialog(null)} onSaved={() => {
+          if (accountDialog.reset && accountDialog.account.id === user?.id) void refresh()
+          else void loadUsers()
+        }} />}
+      </>}
 
       <style>{`.input{width:100%;border:1px solid #cbd5e1;border-radius:0.75rem;padding:0.625rem 0.75rem;font-size:0.875rem;outline:none}.input:focus{border-color:#0f766e;box-shadow:0 0 0 3px #ccfbf1}`}</style>
     </div>

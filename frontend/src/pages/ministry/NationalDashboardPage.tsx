@@ -204,7 +204,6 @@ function GlobalOverview({ data, alerts, onReport }: { data: Insights; alerts: St
 }
 
 function ManagementScorecard({ data, onReport }: { data: Scorecard; onReport: () => void }) {
-  const [allRegions, setAllRegions] = useState(false)
   const [regionSort, setRegionSort] = useState<TableSort | null>(null)
   const regions = [...data.regions].sort((a, b) => {
     if (!regionSort) return 0
@@ -275,12 +274,12 @@ function ManagementScorecard({ data, onReport }: { data: Scorecard; onReport: ()
     </div>}
     {data.regions.length > 0 && <Panel title="المقارنة بين المحافظات" description="الزيارات السريرية المسجلة في الفترتين ضمن نطاق صلاحياتك.">
       <div className="overflow-x-auto">
-        <DataTable sortableColumns={[0, 1, 2]} sort={regionSort} onSortChange={setRegionSort} className="w-full text-start text-sm">
+        <DataTable autoPaginate sortableColumns={[0, 1, 2]} sort={regionSort} onSortChange={setRegionSort} className="w-full text-start text-sm">
           <thead className="border-b border-slate-200 text-slate-500">
             <tr><th className="py-2 text-start">المحافظة</th><th className="py-2 text-start">الحالية</th><th className="py-2 text-start">السابقة</th></tr>
           </thead>
           <tbody>
-            {(allRegions ? regions : regions.slice(0, 5)).map((region) => <tr key={region.name} className="border-b border-slate-100 last:border-0">
+            {regions.map((region) => <tr key={region.name} className="border-b border-slate-100 last:border-0">
               <th className="py-3 text-start font-semibold text-slate-800">{region.name}</th>
               <td className="py-3 text-teal-800">{region.current.suppressed ? '—' : display(region.current)}</td>
               <td className="py-3 text-slate-600">{region.previous.suppressed ? '—' : display(region.previous)}</td>
@@ -288,8 +287,6 @@ function ManagementScorecard({ data, onReport }: { data: Scorecard; onReport: ()
           </tbody>
         </DataTable>
       </div>
-      {data.regions.length > 5 && <button type="button" onClick={() => setAllRegions(!allRegions)}
-        className="mt-3 text-sm font-semibold text-teal-700">{allRegions ? 'عرض أقل' : 'عرض كل المحافظات'}</button>}
       <p className="mt-3 text-xs text-slate-500">الأعداد المجمّعة تعكس حجم التسجيل، وتتأثر بعدد المنشآت والسكان.</p>
     </Panel>}
     <details className="text-sm text-slate-600">

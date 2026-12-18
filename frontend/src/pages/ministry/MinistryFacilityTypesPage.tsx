@@ -1,3 +1,4 @@
+import { TablePagination, useTablePageSize } from '../../components/TablePagination'
 import { DataTable, type TableSort } from '../../components/DataTable'
 import { sortTableRows } from '../../utils/tableSort'
 import { ModernSelect } from '../../components/ModernSelect'
@@ -100,7 +101,8 @@ export function MinistryFacilityTypesPage() {
     row.name, modules.filter((module) => row.allowed_modules.includes(module.key)).map((module) => module.name).join(' '),
     Number(row.is_active),
   ])
-  const pages = Math.max(1, Math.ceil(sorted.length / 10))
+  const { pageSize, changePageSize } = useTablePageSize(() => setPage(1))
+  const pages = Math.max(1, Math.ceil(sorted.length / pageSize))
   const currentPage = Math.min(page, pages)
 
   return <div dir="rtl" className="space-y-5">
@@ -129,7 +131,7 @@ export function MinistryFacilityTypesPage() {
             <thead className="bg-slate-50 text-slate-600"><tr>
               <th className="p-4">نوع المنشأة</th><th className="p-4">المكوّنات المتاحة</th><th className="p-4">الحالة</th><th className="p-4">الإجراءات</th>
             </tr></thead>
-            <tbody className="divide-y divide-slate-100">{sorted.slice((currentPage - 1) * 10, currentPage * 10).map((row) => <tr key={row.id} className="hover:bg-slate-50/60">
+            <tbody className="divide-y divide-slate-100">{sorted.slice((currentPage - 1) * pageSize, currentPage * pageSize).map((row) => <tr key={row.id} className="hover:bg-slate-50/60">
               <td className="max-w-xs p-4"><div className="flex items-center gap-3"><span className="rounded-xl bg-teal-50 p-2 text-teal-700"><Building2 size={20} /></span><span className="font-semibold">{row.name}</span></div>
                 {row.description && <p className="mt-2 leading-6 text-slate-500">{row.description}</p>}
               </td>
@@ -148,11 +150,7 @@ export function MinistryFacilityTypesPage() {
           </DataTable>
           {visible.length === 0 && <p className="p-10 text-center text-slate-500">لا توجد أنواع تطابق البحث الحالي.</p>}
         </div>
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm">
-          <span className="text-slate-500">الصفحة {currentPage.toLocaleString('ar')} من {pages.toLocaleString('ar')}</span>
-          <div className="flex gap-2"><SecondaryButton disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>السابق</SecondaryButton>
-            <SecondaryButton disabled={currentPage >= pages} onClick={() => setPage(currentPage + 1)}>التالي</SecondaryButton></div>
-        </div>
+        <TablePagination page={currentPage} total={sorted.length} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={changePageSize} />
       </>}
     </Panel>
     {open && <Modal title={editing !== null ? 'تعديل نوع المنشأة' : 'إضافة نوع منشأة'} onClose={() => { if (!saving) setOpen(false) }} maxWidth="max-w-3xl">

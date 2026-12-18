@@ -1,3 +1,4 @@
+import { TablePagination, useTablePageSize } from '../../components/TablePagination'
 import { ModernSelect } from '../../components/ModernSelect'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useFacilityTypeLabel } from '../../hooks/useFacilityTypeLabel'
@@ -143,6 +144,7 @@ export function MinistryGovernancePage() {
 
   const flatFacilities = flattenFacilities(facilities)
   const [facilityPage, setFacilityPage] = useState(1)
+  const { pageSize: facilityPageSize, changePageSize: changeFacilityPageSize } = useTablePageSize(() => setFacilityPage(1))
   const [facilitySort, setFacilitySort] = useState<TableSort | null>(null)
   const [facilitySearch, setFacilitySearch] = useState('')
   const [parentId, setParentId] = useState<number | null>(null)
@@ -154,7 +156,8 @@ export function MinistryGovernancePage() {
   const levelFacilities = selectedParent ? selectedParent.children : ministryRoots
   const filteredFacilities = (query ? flatFacilities.filter((facility) => facility.org_type !== 'hq' &&
     [facility.name, facility.governorate ?? '', getTypeLabel(facility.org_type)].some((value) => value.toLocaleLowerCase('ar').includes(query))) : levelFacilities)
-  const facilityPageCount = Math.max(1, Math.ceil(filteredFacilities.length / 10))
+  const facilityPageCount = Math.max(1, Math.ceil(filteredFacilities.length / facilityPageSize))
+  const currentFacilityPage = Math.min(facilityPage, facilityPageCount)
   const sortedFacilities = [...filteredFacilities].sort((a, b) => {
     if (!facilitySort) return 0
     const values = (facility: FacilityNode) => [facility.name, getTypeLabel(facility.org_type), facility.governorate ?? '', facility.parent_name ?? 'وزارة الصحة', facility.children.length, facility.status]
@@ -162,7 +165,7 @@ export function MinistryGovernancePage() {
     const right = values(b)[facilitySort.column]
     return (facilitySort.direction === 'asc' ? 1 : -1) * String(left).localeCompare(String(right), 'ar', { numeric: true })
   })
-  const visibleFacilities = sortedFacilities.slice((facilityPage - 1) * 10, facilityPage * 10)
+  const visibleFacilities = sortedFacilities.slice((currentFacilityPage - 1) * facilityPageSize, currentFacilityPage * facilityPageSize)
 
   const breadcrumbs: FacilityNode[] = []
   const visited = new Set<number>()
@@ -379,11 +382,7 @@ export function MinistryGovernancePage() {
           </DataTable>
         </div>
         {!filteredFacilities.length && !loading && <EmptyState title="لا توجد جهات" description="لا توجد جهات تابعة ضمن هذا العرض أو نتائج البحث." />}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <span className="text-xs text-slate-500">صفحة {facilityPage.toLocaleString('ar')} من {facilityPageCount.toLocaleString('ar')} · 10 لكل صفحة</span>
-          <div className="flex gap-2"><button type="button" disabled={facilityPage <= 1} onClick={() => setFacilityPage((page) => page - 1)} className="rounded-lg border px-3 py-1.5 text-xs disabled:opacity-40">السابق</button>
-            <button type="button" disabled={facilityPage >= facilityPageCount} onClick={() => setFacilityPage((page) => page + 1)} className="rounded-lg border px-3 py-1.5 text-xs disabled:opacity-40">التالي</button></div>
-        </div>
+        <TablePagination page={currentFacilityPage} total={filteredFacilities.length} pageSize={facilityPageSize} onPageChange={setFacilityPage} onPageSizeChange={changeFacilityPageSize} />
       </Panel>
     </div>
   )

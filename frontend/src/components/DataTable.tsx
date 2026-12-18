@@ -1,5 +1,6 @@
 import { Children, cloneElement, isValidElement, useState, type ReactElement, type ReactNode, type TableHTMLAttributes } from 'react'
 import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react'
+import { TablePagination, useTablePageSize } from './TablePagination'
 
 export type TableSort = { column: number; direction: 'asc' | 'desc' }
 type Element = ReactElement<{ children?: ReactNode; className?: string; value?: unknown; 'data-sort'?: string | number; 'aria-sort'?: 'ascending' | 'descending' | 'none' }>
@@ -30,17 +31,24 @@ function compareValues(left: string, right: string): number {
   return collator.compare(a, b)
 }
 
-export function DataTable({ children, className = '', sortableColumns, sort: controlledSort, onSortChange, ...props }:
+export function DataTable({ children, className = '', sortableColumns, sort: controlledSort, onSortChange, autoPaginate, ...props }:
   TableHTMLAttributes<HTMLTableElement> & {
     sortableColumns: number[]
     sort?: TableSort | null
     onSortChange?: (sort: TableSort) => void
+    autoPaginate?: boolean
   }) {
   const [localSort, setLocalSort] = useState<TableSort | null>(null)
+  const [page, setPage] = useState(1)
+  const { pageSize, changePageSize } = useTablePageSize(() => setPage(1))
+  // Controlled tables already manage their pages in the parent or on the server.
+  const paginate = autoPaginate ?? (controlledSort === undefined && !onSortChange)
+  let total = 0
   const sort = controlledSort === undefined ? localSort : controlledSort
   function changeSort(column: number) {
     const next: TableSort = { column, direction: sort?.column === column && sort.direction === 'asc' ? 'desc' : 'asc' }
     if (controlledSort === undefined) setLocalSort(next)
+    setPage(1)
     onSortChange?.(next)
   }
   const sections = Children.map(children, (section) => {
@@ -63,13 +71,21 @@ export function DataTable({ children, className = '', sortableColumns, sort: con
         }))
       }))
     }
-    if (element.type === 'tbody' && sort && controlledSort === undefined) {
+    if (element.type === 'tbody') {
       const rows = Children.toArray(element.props.children)
-      const direction = sort.direction === 'asc' ? 1 : -1
-      rows.sort((a, b) => direction * compareValues(sortValue(a, sort.column), sortValue(b, sort.column)))
+      if (sort && controlledSort === undefined) {
+        const direction = sort.direction === 'asc' ? 1 : -1
+        rows.sort((a, b) => direction * compareValues(sortValue(a, sort.column), sortValue(b, sort.column)))
+      }
+      if (paginate) {
+        total = rows.length
+        const current = Math.min(page, Math.max(1, Math.ceil(total / pageSize)))
+        return cloneElement(element, {}, rows.slice((current - 1) * pageSize, current * pageSize))
+      }
       return cloneElement(element, {}, rows)
     }
     return section
   })
-  return <table {...props} className={`data-table ${className}`}>{sections}</table>
+  return <><table {...props} className={`data-table ${className}`}>{sections}</table>
+    {paginate && total > 0 && <TablePagination page={page} total={total} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={changePageSize} />}</>
 }

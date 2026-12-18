@@ -9,7 +9,7 @@ from django.db.models.functions import Coalesce
 from django.utils import timezone
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
-from rest_framework.pagination import PageNumberPagination
+from config.pagination import TablePagination
 from rest_framework.exceptions import ValidationError, PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -213,8 +213,7 @@ class AppointmentViewSet(OperationsViewSetMixin, viewsets.ModelViewSet):
         )
         if can_view_clinical:
             rows = rows.select_related('clinical_encounter')
-        paginator = PageNumberPagination()
-        paginator.page_size = 25
+        paginator = TablePagination()
         page = paginator.paginate_queryset(rows.order_by('department_id', 'queue_number', 'id'), request, view=self)
         result = [{
             'id': item.pk, 'patient': item.patient_id, 'patient_name': item.patient.full_name,
@@ -360,8 +359,7 @@ class InvoiceViewSet(
             if not search.isdigit() or len(search) > 18:
                 raise ValidationError({'search': 'أدخل رقم فاتورة أو مريض صالحاً.'})
             rows = rows.filter(Q(pk=int(search)) | Q(patient_id=int(search)))
-        paginator = PageNumberPagination()
-        paginator.page_size = 25
+        paginator = TablePagination()
         page = paginator.paginate_queryset(rows.order_by('-created_at', '-pk'), request)
         self.audit('READ', metadata={'operation': 'financial_workspace'})
         return paginator.get_paginated_response(self.get_serializer(page, many=True).data)
@@ -764,8 +762,7 @@ class BedAdmissionViewSet(
             if not search.isdigit() or len(search) > 18:
                 raise ValidationError({'patient': 'أدخل رقم مريض صالحاً.'})
             rows = rows.filter(patient_id=int(search))
-        paginator = PageNumberPagination()
-        paginator.page_size = 25
+        paginator = TablePagination()
         page = paginator.paginate_queryset(rows.order_by('-admitted_at', '-pk'), request)
         self.audit('READ', metadata={'operation': 'inpatient_worklist'})
         return paginator.get_paginated_response(self.get_serializer(page, many=True).data)

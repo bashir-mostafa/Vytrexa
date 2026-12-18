@@ -1,4 +1,5 @@
 import { DataTable } from '../../components/DataTable'
+import { TablePagination, useTablePageSize } from '../../components/TablePagination'
 import { TableAction } from '../../components/TableAction'
 import { ModernSelect } from '../../components/ModernSelect'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
@@ -64,6 +65,7 @@ export function PharmacyPage() {
   const canViewStock = canManageStock || hasPermission('operations.stock.view')
   const [prescriptions, setPrescriptions] = useState<WorklistPrescription[]>([])
   const [worklistPage, setWorklistPage] = useState(1)
+  const { pageSize: worklistPageSize, changePageSize: changeWorklistPageSize } = useTablePageSize(() => setWorklistPage(1))
   const [worklistCount, setWorklistCount] = useState(0)
   const [searchInput, setSearchInput] = useState('')
   const [worklistSearch, setWorklistSearch] = useState('')
@@ -97,7 +99,7 @@ export function PharmacyPage() {
     setStockError('')
     const errors: string[] = []
     const [prescriptionResult, dispenseResult, stockResult] = await Promise.allSettled([
-      apiClient.get<WorklistPage>('/api/pharmacy/dispenses/worklist/', { params: { page: worklistPage, search: worklistSearch } }),
+      apiClient.get<WorklistPage>('/api/pharmacy/dispenses/worklist/', { params: { page: worklistPage, page_size: worklistPageSize, search: worklistSearch } }),
       apiClient.get<MedicationDispense[]>('/api/pharmacy/dispenses/'),
       canViewStock ? apiClient.get<MedicationStock[]>('/api/pharmacy/stock/') : Promise.resolve({ data: [] as MedicationStock[] }),
     ])
@@ -119,7 +121,7 @@ export function PharmacyPage() {
     }
     setLoadError(errors.join(' '))
     setLoading(false)
-  }, [worklistPage, worklistSearch, canViewStock])
+  }, [worklistPage, worklistPageSize, worklistSearch, canViewStock])
 
   useEffect(() => {
     void loadData()
@@ -234,10 +236,10 @@ export function PharmacyPage() {
           }}>
             <input aria-label="البحث عن دواء" placeholder="البحث باسم الدواء" value={searchInput} onChange={(event) => setSearchInput(event.target.value)} className="h-10 rounded-xl border border-slate-200 px-3 text-sm" />
             <SecondaryButton type="submit">بحث</SecondaryButton>
-            <span className="text-xs text-slate-500">صفحة {worklistPage} · {worklistCount} وصفة</span>
-            <SecondaryButton disabled={worklistPage <= 1} onClick={() => { setWorklistPage(worklistPage - 1); setDispenseForm({ ...dispenseForm, prescription: '' }) }}>السابق</SecondaryButton>
-            <SecondaryButton disabled={worklistPage * 25 >= worklistCount} onClick={() => { setWorklistPage(worklistPage + 1); setDispenseForm({ ...dispenseForm, prescription: '' }) }}>التالي</SecondaryButton>
           </form>
+          <TablePagination page={worklistPage} total={worklistCount} pageSize={worklistPageSize} disabled={loading}
+            onPageChange={(page) => { setWorklistPage(page); setDispenseForm((form) => ({ ...form, prescription: '' })) }}
+            onPageSizeChange={(size) => { changeWorklistPageSize(size); setDispenseForm((form) => ({ ...form, prescription: '' })) }} />
           <form className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" onSubmit={(event) => void submitDispense(event)}>
             <label className="block sm:col-span-2">
               <span className="mb-1.5 block text-sm font-semibold text-slate-700">الوصفة الطبية</span>

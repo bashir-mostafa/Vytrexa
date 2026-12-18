@@ -8,7 +8,7 @@ from django.db.models import Q, Exists, OuterRef
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers, status
 from rest_framework.exceptions import MethodNotAllowed, PermissionDenied, ValidationError
-from rest_framework.pagination import PageNumberPagination
+from config.pagination import TablePagination
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -195,8 +195,7 @@ class NationalPatientRegistryView(APIView):
         search = request.query_params.get('search', '').strip()
         if search:
             queryset = queryset.filter(Q(full_name__icontains=search) | Q(vytrexa_uid__iexact=search) | Q(phone__icontains=search))
-        paginator = PageNumberPagination()
-        paginator.page_size = 10
+        paginator = TablePagination()
         ordering = request.query_params.get('ordering', 'full_name')
         if ordering.lstrip('-') not in {'full_name', 'vytrexa_uid', 'date_of_birth', 'phone'} or ordering.startswith('--'):
             ordering = 'full_name'

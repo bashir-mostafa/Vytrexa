@@ -6,7 +6,30 @@ SCOPE_PERMISSIONS = {
     'professionals.view', 'licenses.view', 'licenses.create', 'licenses.update',
     'licenses.verify', 'licenses.suspend', 'licenses.revoke',
     'registry.view', 'registry.create', 'registry.update', 'registry.link', 'audit.view',
+    'users.view', 'users.manage', 'users.password.reset',
 }
+
+
+def can_manage_user(actor, target, permission):
+    if actor.is_superuser:
+        return True
+    if target.is_superuser or (target.is_ministry_staff and target.pk != actor.pk):
+        return False
+    if actor.is_ministry_staff:
+        allowed = allowed_governorates(actor, permission)
+        if target.pk == actor.pk:
+            return bool(allowed)
+        from core.models import Organization
+        return bool(target.organization_id and Organization.objects.filter(
+            pk=target.organization_id, governorate__in=allowed or [], deleted_at__isnull=True,
+        ).exists())
+    from core.context import get_current_tenant_id
+    from accounts.models import Membership
+    tenant = get_current_tenant_id()
+    membership = Membership.objects.filter(
+        user=actor, organization_id=tenant, is_active=True, deleted_at__isnull=True,
+    ).first() if tenant else None
+    return bool(membership and target.organization_id == tenant and membership.get_effective_permissions().get(permission))
 
 
 def allowed_governorates(user, permission):

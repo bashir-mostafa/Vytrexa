@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { ShieldCheck } from 'lucide-react'
 import { apiClient, getApiErrorMessage } from '../../api/client'
 import { ModernSelect } from '../../components/ModernSelect'
+import { TablePagination, useTablePageSize } from '../../components/TablePagination'
 import { ErrorAlert, Modal, PageHeader, PrimaryButton, SecondaryButton, SuccessAlert } from '../../components/OperationalUI'
 import { accessScopes } from '../../config/accessScopes'
 import { formatDateTime } from '../../utils/format'
@@ -57,6 +58,7 @@ export function FacilityPrivacyPage() {
   const [sections, setSections] = useState<Section[]>([])
   const [section, setSection] = useState<Section>('requests')
   const [page, setPage] = useState(1)
+  const { pageSize, changePageSize } = useTablePageSize(() => setPage(1))
   const [status, setStatus] = useState('')
   const [input, setInput] = useState('')
   const [search, setSearch] = useState('')
@@ -84,13 +86,13 @@ export function FacilityPrivacyPage() {
     setLoading(true); setError('')
     try {
       const { data: result } = await apiClient.get<PrivacyPage>('/api/patients/facility-privacy/', {
-        params: { section, page, status: status || undefined, search: search || undefined },
+        params: { section, page, page_size: pageSize, status: status || undefined, search: search || undefined },
       })
       if (sequence === loadSequence.current) setData(result)
     } catch (requestError) {
       if (sequence === loadSequence.current) { setError(getApiErrorMessage(requestError)); setData(null) }
     } finally { if (sequence === loadSequence.current) setLoading(false) }
-  }, [section, page, status, search])
+  }, [section, page, pageSize, status, search])
 
   useEffect(() => { if (sections.length) void load() }, [sections, load])
 
@@ -166,13 +168,7 @@ export function FacilityPrivacyPage() {
               className="text-sm font-semibold text-rose-700">إلغاء الإذن</button>}
           </div>
         </article>)}
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-sm text-slate-500">صفحة {page}</span>
-          <div className="flex gap-2">
-            <SecondaryButton disabled={!data.previous} onClick={() => setPage((value) => value - 1)}>السابق</SecondaryButton>
-            <SecondaryButton disabled={!data.next} onClick={() => setPage((value) => value + 1)}>التالي</SecondaryButton>
-          </div>
-        </div>
+        <TablePagination page={page} total={data.count} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={changePageSize} />
       </>}
     </>}
     {revoking && <Modal title="تأكيد إلغاء الإذن" onClose={() => { if (!busy) { setRevoking(null); setError('') } }}>

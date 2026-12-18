@@ -63,7 +63,7 @@ def test_onboard_patch_permissions_soft_delete_and_audit():
         'organization_id': organization_id,
         'department_ids': department_ids,
         'permission_group_ids': [group.pk],
-        'extra_permissions': {'clinical.update': True},
+        'extra_permissions': {'clinical.view': True, 'clinical.update': True},
     }, format='json')
     assert onboard.status_code == 201, onboard.data
     user_id = onboard.data['user']['id']

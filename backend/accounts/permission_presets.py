@@ -38,7 +38,11 @@ SYSTEM_PERMISSION_CODES = (
     'operations.beds.view',
     'operations.beds.manage',
     'users.view',
+    'users.manage',
+    'users.password.reset',
+    'memberships.view',
     'memberships.manage',
+    'permissions.view',
     'permissions.manage',
     'organizations.manage',
     'facility_types.view',
@@ -52,6 +56,35 @@ SYSTEM_PERMISSION_CODES = (
     'ai_assistant.summarize',
     'ministry.view',
 )
+
+PERMISSION_REQUIRES = {
+    'users.manage': ('users.view',),
+    'users.password.reset': ('users.manage',),
+    'memberships.manage': ('memberships.view', 'permissions.view', 'users.view'),
+    'permissions.manage': ('permissions.view',),
+    'facility_types.create': ('facility_types.view',),
+    'facility_types.update': ('facility_types.view',),
+    'facility_types.delete': ('facility_types.view',),
+    'operations.stock.manage': ('operations.stock.view',),
+    'operations.appointments.manage': ('operations.appointments.view',),
+    'operations.billing.manage': ('operations.billing.view',),
+    'operations.beds.manage': ('operations.beds.view',),
+    'workforce.manage': ('workforce.view',),
+    'workforce.approve': ('workforce.view',),
+    'supply.manage': ('supply.view',),
+    'supply.approve': ('supply.view',),
+    'clinical.create': ('clinical.view',),
+    'clinical.update': ('clinical.view',),
+    'lab.create': ('lab.view',),
+    'lab.verify': ('lab.view',),
+    'pharmacy.dispense': ('pharmacy.view',),
+}
+
+
+def missing_permission_requirements(permissions):
+    return {code: [required for required in requirements if not permissions.get(required)]
+            for code, requirements in PERMISSION_REQUIRES.items()
+            if permissions.get(code) and any(not permissions.get(required) for required in requirements)}
 
 _FACILITY_ADMIN = frozenset(SYSTEM_PERMISSION_CODES)
 

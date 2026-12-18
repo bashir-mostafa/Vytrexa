@@ -1,3 +1,4 @@
+import { TablePagination, useTablePageSize } from '../../components/TablePagination'
 import { ModernSelect } from '../../components/ModernSelect'
 import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowRight, Building2, MapPin, Plus, Search } from 'lucide-react'
@@ -36,7 +37,7 @@ export function MinistryAdministrativeUnitsPage() {
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
   const [sort, setSort] = useState<TableSort | null>(null)
-  const pageSize = 10
+  const { pageSize, changePageSize } = useTablePageSize(() => setPage(1))
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<Unit | null>(null)
   const [form, setForm] = useState({ name: '', org_type: 'directorate', governorate: '', parent_id: '', is_active: true })
@@ -177,13 +178,7 @@ export function MinistryAdministrativeUnitsPage() {
         </DataTable>
       </div>
       {visible.length === 0 && <p className="py-6 text-center text-sm text-slate-500">لا توجد جهات إدارية ضمن هذا الاختيار.</p>}
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 text-sm">
-        <span className="text-slate-500">الصفحة {currentPage.toLocaleString('ar')} من {pageCount.toLocaleString('ar')} · {visible.length.toLocaleString('ar')} نتيجة</span>
-        <div className="flex gap-2">
-          <SecondaryButton disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>السابق</SecondaryButton>
-          <SecondaryButton disabled={currentPage >= pageCount} onClick={() => setPage(currentPage + 1)}>التالي</SecondaryButton>
-        </div>
-      </div>
+      <TablePagination page={currentPage} total={visible.length} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={changePageSize} />
     </Panel>
     {open && <Modal title={editing ? 'تعديل الجهة الإدارية' : 'إضافة جهة إدارية'} onClose={() => { if (!saving) setOpen(false) }}>
       <form onSubmit={save} className="space-y-4">

@@ -1,3 +1,4 @@
+import { TablePagination, useTablePageSize } from '../../components/TablePagination'
 import { useEffect, useState, type FormEvent } from 'react'
 import { MapPin, Plus, Search } from 'lucide-react'
 import { apiClient } from '../../api/client'
@@ -29,7 +30,8 @@ export function MinistryGovernoratesPage() {
   const [sort, setSort] = useState<TableSort | null>(null)
   const filtered = sortTableRows(rows.filter((row) => row.name.toLocaleLowerCase('ar').includes(search.trim().toLocaleLowerCase('ar'))),
     sort, (row) => [row.name, Number(row.is_active)])
-  const pages = Math.max(1, Math.ceil(filtered.length / 10))
+  const { pageSize, changePageSize } = useTablePageSize(() => setPage(1))
+  const pages = Math.max(1, Math.ceil(filtered.length / pageSize))
   const currentPage = Math.min(page, pages)
 
   async function load() {
@@ -80,7 +82,7 @@ export function MinistryGovernoratesPage() {
       <div className="overflow-x-auto rounded-2xl">
         <DataTable sortableColumns={[0, 1]} sort={sort} onSortChange={(next) => { setSort(next); setPage(1) }} className="min-w-[420px] text-sm">
           <thead><tr><th>المحافظة</th><th>الحالة</th><th>الإجراءات</th></tr></thead>
-          <tbody>{filtered.slice((currentPage - 1) * 10, currentPage * 10).map((row) => <tr key={row.id}>
+          <tbody>{filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize).map((row) => <tr key={row.id}>
             <td><div className="flex items-center gap-3">
               <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-teal-100 bg-teal-50 text-teal-700"><MapPin size={20} /></span>
               <span className="font-bold text-slate-800">{row.name}</span>
@@ -96,11 +98,7 @@ export function MinistryGovernoratesPage() {
         </DataTable>
       </div>
       {!filtered.length && <p className="py-6 text-center text-sm text-slate-500">لا توجد محافظات مطابقة.</p>}
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm">
-        <span className="text-slate-500">الصفحة {currentPage.toLocaleString('ar')} من {pages.toLocaleString('ar')} · {filtered.length.toLocaleString('ar')} نتيجة</span>
-        <div className="flex gap-2"><SecondaryButton disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>السابق</SecondaryButton>
-          <SecondaryButton disabled={currentPage >= pages} onClick={() => setPage(currentPage + 1)}>التالي</SecondaryButton></div>
-      </div>
+      <TablePagination page={currentPage} total={filtered.length} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={changePageSize} />
     </Panel>
     {open && <Modal title={editing === null ? 'إضافة محافظة' : 'تعديل محافظة'} onClose={() => { if (!saving) setOpen(false) }}>
       <form onSubmit={save} className="space-y-4">

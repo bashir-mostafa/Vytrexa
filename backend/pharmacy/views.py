@@ -3,7 +3,7 @@ from django.db.models import Q, Sum
 from django.utils import timezone
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
-from rest_framework.pagination import PageNumberPagination
+from config.pagination import TablePagination
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -80,8 +80,7 @@ class MedicationDispenseViewSet(
         search = request.query_params.get('search', '').strip()[:100]
         if search:
             rows = rows.filter(medication_name__icontains=search)
-        paginator = PageNumberPagination()
-        paginator.page_size = 25
+        paginator = TablePagination()
         page = paginator.paginate_queryset(rows.order_by('-created_at', '-pk'), request)
         totals = dict(MedicationDispense.all_objects.filter(
             prescription_id__in=[row.pk for row in page], deleted_at__isnull=True,

@@ -31,6 +31,7 @@ interface PermissionGroup {
   name: string
   permissions: Record<string, boolean>
   is_system: boolean
+  is_active: boolean
   deleted_at: string | null
 }
 
@@ -687,7 +688,7 @@ export function StaffPage() {
               <legend className="mb-2 text-sm font-semibold text-slate-700">مجموعات الصلاحيات</legend>
               {groups.length === 0 ? <p className="text-sm text-slate-500">أنشئ مجموعة صلاحيات أدناه أو أضف العضوية من دون مجموعة.</p> : (
                 <div className="flex flex-wrap gap-3">
-                  {groups.map((group) => (
+                  {groups.filter((group) => group.is_active || membershipForm.permission_group_ids.includes(String(group.id))).map((group) => (
                     <label key={group.id} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700">
                       <input type="checkbox" checked={membershipForm.permission_group_ids.includes(String(group.id))} onChange={(event) => setMembershipForm({
                         ...membershipForm,
@@ -696,6 +697,7 @@ export function StaffPage() {
                           : membershipForm.permission_group_ids.filter((id) => id !== String(group.id)),
                       })} />
                       {roleLabel(group.name)}
+                      {!group.is_active && <span className="text-xs text-amber-700">غير نشطة</span>}
                       {group.is_system && <span className="text-[10px] text-teal-800">قالب جاهز</span>}
                     </label>
                   ))}
@@ -747,7 +749,7 @@ export function StaffPage() {
                   <fieldset className="mt-4">
                     <legend className="mb-2 text-xs font-semibold text-slate-600">مجموعات الصلاحيات المسندة</legend>
                     <div className="flex flex-wrap gap-2">
-                      {groups.map((group) => (
+                      {groups.filter((group) => group.is_active || (membershipGroups[membership.id] ?? []).includes(String(group.id))).map((group) => (
                         <label key={group.id} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-700">
                           <input
                             type="checkbox"
@@ -760,6 +762,7 @@ export function StaffPage() {
                             })}
                           />
                           {roleLabel(group.name)}
+                          {!group.is_active && <span className="text-xs text-amber-700">غير نشطة</span>}
                         </label>
                       ))}
                     </div>

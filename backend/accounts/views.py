@@ -216,7 +216,7 @@ def switch_org_view(request):
 
 
 class AccountsPagination(PageNumberPagination):
-    page_size = 25
+    page_size = 10
     page_size_query_param = 'page_size'
     max_page_size = 100
 
@@ -232,7 +232,15 @@ class UserViewSet(viewsets.ReadOnlyModelViewSet):
     
     def get_queryset(self):
         tenant_id = get_current_tenant_id()
-        if get_is_ministry_staff() or self.request.user.is_ministry_staff or self.request.user.is_superuser:
+        if self.request.user.is_ministry_staff and not self.request.user.is_superuser:
+            from accounts.governorate_access import allowed_governorates
+            names = allowed_governorates(self.request.user, 'users.view')
+            if not names:
+                raise PermissionDenied('تحتاج صلاحية عرض الحسابات ضمن نطاق محافظة.')
+            queryset = User.all_objects.filter(
+                Q(pk=self.request.user.pk) | Q(organization__governorate__in=names, is_superuser=False, is_ministry_staff=False)
+            ) if names else User.all_objects.none()
+        elif self.request.user.is_superuser:
             queryset = User.all_objects.all()
         elif tenant_id:
             queryset = User.objects.filter(Q(organization_id=tenant_id) | Q(memberships__organization_id=tenant_id))
@@ -258,9 +266,27 @@ class UserViewSet(viewsets.ReadOnlyModelViewSet):
         elif role == 'none': queryset = queryset.filter(memberships__isnull=True, is_ministry_staff=False)
         organization_id = self.request.query_params.get('organization_id')
         department_id = self.request.query_params.get('department_id')
-        if organization_id: queryset = queryset.filter(memberships__organization_id=organization_id)
+        governorate = self.request.query_params.get('governorate', '').strip()
+        membership_filter = Q(memberships__is_active=True, memberships__deleted_at__isnull=True)
+        if not (self.request.user.is_ministry_staff or self.request.user.is_superuser):
+            membership_filter &= Q(memberships__organization_id=tenant_id)
+        if organization_id:
+            if not organization_id.isdecimal():
+                return queryset.none()
+            membership_filter &= Q(memberships__organization_id=organization_id)
         if department_id:
-            queryset = queryset.filter(Q(memberships__department_id=department_id) | Q(memberships__departments__id=department_id))
+            if not department_id.isdecimal():
+                return queryset.none()
+            membership_filter &= Q(memberships__department_id=department_id) | Q(memberships__departments__id=department_id)
+        if governorate:
+            membership_filter &= Q(memberships__organization__governorate=governorate)
+        if organization_id or department_id:
+            queryset = queryset.filter(membership_filter)
+        elif governorate:
+            if self.request.user.is_ministry_staff or self.request.user.is_superuser:
+                membership_filter |= Q(governorate_scopes__is_active=True, governorate_scopes__governorate__is_active=True,
+                                       governorate_scopes__governorate__name=governorate)
+            queryset = queryset.filter(membership_filter)
         ordering = self.request.query_params.get('ordering', 'full_name')
         allowed_ordering = {'full_name', 'email', 'username', 'national_id', 'created_at', 'is_active'}
         ordering_field = ordering.lstrip('-')
@@ -318,7 +344,9 @@ class PermissionGroupViewSet(viewsets.ModelViewSet):
     queryset = PermissionGroup.objects.all()
     serializer_class = PermissionGroupSerializer
     permission_classes = [IsAuthenticated, HasOrgPermission]
-    required_permission = 'permissions.manage'
+    @property
+    def required_permission(self):
+        return 'permissions.view' if self.action in {'list', 'retrieve'} else 'permissions.manage'
 
     def get_object(self):
         if self.action in {'update', 'partial_update', 'destroy'}:
@@ -408,7 +436,9 @@ class MembershipViewSet(viewsets.ModelViewSet):
     queryset = Membership.objects.all()
     serializer_class = MembershipSerializer
     permission_classes = [IsAuthenticated, HasOrgPermission]
-    required_permission = 'memberships.manage'
+    @property
+    def required_permission(self):
+        return 'memberships.view' if self.action in {'list', 'retrieve'} else 'memberships.manage'
     pagination_class = AccountsPagination
     
     def get_serializer_class(self):
@@ -605,24 +635,9 @@ def user_reset_password_view(request, user_id):
             status=status.HTTP_404_NOT_FOUND
         )
     
-    # Check tenant isolation
-    tenant_id = get_current_tenant_id()
-    if not is_ministry:
-        if user.organization_id != tenant_id:
-            return Response(
-                {'error': 'ليس لديك صلاحية للوصول لهذا المستخدم.'},
-                status=status.HTTP_403_FORBIDDEN
-            )
-        
-        # Check permission
-        from accounts.permissions import HasOrgPermission
-        perm_check = HasOrgPermission()
-        perm_check.required_permission = 'users.manage'
-        if not perm_check.has_permission(request, None):
-            return Response(
-                {'error': 'ليس لديك صلاحية لإدارة المستخدمين.'},
-                status=status.HTTP_403_FORBIDDEN
-            )
+    from accounts.governorate_access import can_manage_user
+    if not can_manage_user(request.user, user, 'users.password.reset'):
+        raise PermissionDenied('لا تملك صلاحية إعادة تعيين كلمة مرور هذا الحساب.')
     
     serializer = AdminPasswordResetSerializer(instance=user, data=request.data, context={'request': request})
     serializer.is_valid(raise_exception=True)
@@ -682,7 +697,7 @@ def permission_catalog_view(request):
     Returns the full permission catalog with labels and preset groups.
     Available to all authenticated users for UI building.
     """
-    from accounts.permission_presets import SYSTEM_PERMISSION_CODES, PERMISSION_GROUP_PRESETS
+    from accounts.permission_presets import SYSTEM_PERMISSION_CODES, PERMISSION_GROUP_PRESETS, PERMISSION_REQUIRES
     
     catalog = []
     for code in SYSTEM_PERMISSION_CODES:
@@ -699,6 +714,7 @@ def permission_catalog_view(request):
             'module': code.split('.', 1)[0],
             'is_preset': True,
             'preset_groups': preset_groups,
+            'requires': PERMISSION_REQUIRES.get(code, ()),
         })
     
     serializer = PermissionCatalogSerializer(catalog, many=True)
@@ -722,24 +738,9 @@ def user_status_view(request, user_id):
             status=status.HTTP_404_NOT_FOUND
         )
     
-    # Check tenant isolation
-    tenant_id = get_current_tenant_id()
-    if not is_ministry:
-        if user.organization_id != tenant_id:
-            return Response(
-                {'error': 'ليس لديك صلاحية للوصول لهذا المستخدم.'},
-                status=status.HTTP_403_FORBIDDEN
-            )
-        
-        # Check permission
-        from accounts.permissions import HasOrgPermission
-        perm_check = HasOrgPermission()
-        perm_check.required_permission = 'users.manage'
-        if not perm_check.has_permission(request, None):
-            return Response(
-                {'error': 'ليس لديك صلاحية لإدارة المستخدمين.'},
-                status=status.HTTP_403_FORBIDDEN
-            )
+    from accounts.governorate_access import can_manage_user
+    if not can_manage_user(request.user, user, 'users.manage'):
+        raise PermissionDenied('لا تملك صلاحية تعديل هذا الحساب.')
     
     serializer = UserStatusSerializer(instance=user, data=request.data, partial=True, context={'request': request})
     serializer.is_valid(raise_exception=True)
@@ -749,7 +750,7 @@ def user_status_view(request, user_id):
     # Audit log
     AuditLog.objects.create(
         user=request.user,
-        organization_id=tenant_id or user.organization_id,
+        organization_id=get_current_tenant_id() or user.organization_id,
         action='DELETE' if soft_deleted else 'UPDATE',
         resource='user',
         resource_id=str(user.pk),
