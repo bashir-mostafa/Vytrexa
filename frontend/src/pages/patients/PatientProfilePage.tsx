@@ -1,3 +1,4 @@
+import { LoadingState } from '../../components/OperationalUI'
 import { ModernSelect } from '../../components/forms/ModernSelect'
 import { CheckCircle2, FileCheck2, HeartPulse, KeyRound, Link2, Pencil, ShieldAlert, Unlink, UserRound } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
@@ -354,7 +355,7 @@ export function PatientProfilePage() {
   }
 
   if (isLoading) {
-    return <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">جارٍ تحميل ملف المريض…</div>
+    return <LoadingState label="جارٍ تحميل ملف المريض…" />
   }
   if (error || !patient) {
     return (

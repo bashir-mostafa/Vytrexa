@@ -9,6 +9,7 @@ import { TableAction } from '../../components/tables/TableAction'
 import { TablePagination, useTablePageSize } from '../../components/tables/TablePagination'
 import { auditResourceLabels } from '../../utils/labels'
 import { formatDateTime } from '../../utils/format'
+import { AuditChanges } from '../../components/feedback/AuditChanges'
 
 interface AuditLog {
   id: number
@@ -203,10 +204,7 @@ function AuditDetail({ record, onClose }: { record: AuditLog; onClose: () => voi
         <dt className="text-xs text-slate-500">{label}</dt><dd className="mt-1 break-words font-semibold">{value}</dd>
       </div>)}
     </dl>
-    {record.metadata && Object.keys(record.metadata).length > 0 && <details className="mt-4">
-      <summary className="cursor-pointer text-sm font-semibold text-teal-700">البيانات الوصفية</summary>
-      <pre dir="ltr" className="mt-2 overflow-auto rounded-xl bg-slate-50 p-3 text-xs">{JSON.stringify(record.metadata, null, 2)}</pre>
-    </details>}
+    {(record.metadata || record.action === 'UPDATE') && <AuditChanges metadata={record.metadata ?? {}} isUpdate={record.action === 'UPDATE'} />}
     <div className="mt-5"><SecondaryButton onClick={onClose}>إغلاق</SecondaryButton></div>
   </Modal>
 }

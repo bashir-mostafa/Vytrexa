@@ -130,7 +130,7 @@ class TenantContextMiddleware(MiddlewareMixin):
                 ) or (
                     path == '/api/ai/status/' and request.method in {'GET', 'HEAD', 'OPTIONS'}
                 ) or (
-                    re.fullmatch(r'/api/ai/models/(?:(?:select|delete|pull|access)/)?', path)
+                    re.fullmatch(r'/api/ai/models/(?:(?:select|delete|pull|access)/|downloads/(?:\d+/)?)?', path)
                     and request.method in {'GET', 'POST', 'PATCH', 'HEAD', 'OPTIONS'}
                 ) or (
                     re.fullmatch(r'/api/auth/audit-logs/(?:\d+/)?', path)

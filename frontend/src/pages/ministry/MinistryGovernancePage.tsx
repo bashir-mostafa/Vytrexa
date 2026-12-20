@@ -1,3 +1,4 @@
+import { LoadingState } from '../../components/OperationalUI'
 import { SearchInput } from '../../components/forms/SearchInput'
 import { useFacilities } from './useFacilities'
 import { flattenFacilities, descendantIds, type FacilityNode } from './facilityTree'
@@ -240,7 +241,7 @@ export function MinistryGovernancePage() {
       {loadError && <ErrorAlert>{loadError}</ErrorAlert>}
       {actionError && <ErrorAlert>{actionError}</ErrorAlert>}
       {success && <SuccessAlert>{success}</SuccessAlert>}
-      {loading && <p className="text-sm text-slate-500">جارٍ تحميل بيانات الحوكمة…</p>}
+      {loading && <LoadingState label="جارٍ تحميل بيانات الحوكمة…" />}
 
       {facilityFormOpen && (
         <Modal

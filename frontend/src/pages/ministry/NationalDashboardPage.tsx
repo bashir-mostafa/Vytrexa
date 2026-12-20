@@ -1,3 +1,4 @@
+import { LoadingState } from '../../components/OperationalUI'
 import { DataTable, type TableSort } from '../../components/tables/DataTable'
 import { useEffect, useMemo, useState } from 'react'
 import { Activity, BedDouble, Building2, ClipboardList, Download, FlaskConical, HeartPulse, Siren } from 'lucide-react'
@@ -578,9 +579,9 @@ export function NationalDashboardPage() {
       {areaError && <p className="mt-2 text-sm text-amber-700">{areaError}</p>}
     </section>
     {error && <ErrorAlert>{error}</ErrorAlert>}
-    {loading && <p className="text-sm text-slate-500">جارٍ تحميل المؤشرات…</p>}
+    {loading && <LoadingState label="جارٍ تحميل المؤشرات…" />}
     {view === 'global' && <>
-      {insightsLoading && <p className="text-sm text-slate-500">جارٍ تحميل لوحة المتابعة…</p>}
+      {insightsLoading && <LoadingState label="جارٍ تحميل لوحة المتابعة…" />}
       {insightsError && <ErrorAlert>{insightsError}</ErrorAlert>}
       {insights && <>
         <GlobalOverview data={insights} alerts={statistics?.alerts ?? []} onReport={() => void exportCsv()} />
@@ -604,7 +605,7 @@ export function NationalDashboardPage() {
         <h2 className="mb-2 font-semibold">تنبيهات إشغال الأسرة</h2>
         {statistics.alerts.map((alert) => <p key={alert.organization_id} className="text-sm">{alert.organization_name} · {alert.occupancy_rate}٪</p>)}
       </section>}
-      {insightsLoading && <p className="text-sm text-slate-500">جارٍ تحميل مؤشرات التشغيل والترصد…</p>}
+      {insightsLoading && <LoadingState label="جارٍ تحميل مؤشرات التشغيل والترصد…" />}
       {insightsError && <ErrorAlert>{insightsError}</ErrorAlert>}
       {insights && <InsightPanels data={insights} />}
       {(facilityTypes.length > 0 || services.length > 0 || occupancy.length > 0 || diagnoses.length > 0) &&

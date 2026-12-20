@@ -1,3 +1,4 @@
+import { LoadingState } from '../../components/OperationalUI'
 import { DataTable } from '../../components/tables/DataTable'
 import { TableAction } from '../../components/tables/TableAction'
 import { ModernSelect } from '../../components/forms/ModernSelect'
@@ -465,7 +466,7 @@ export function OperationsPage() {
       {loadErrors.map((error) => <ErrorAlert key={error}>{error}</ErrorAlert>)}
       {actionError && <ErrorAlert>{actionError}</ErrorAlert>}
       {success && <SuccessAlert>{success}</SuccessAlert>}
-      {loading && <p className="text-sm text-slate-500">جارٍ تحميل عمليات المنشأة…</p>}
+      {loading && <LoadingState label="جارٍ تحميل عمليات المنشأة…" />}
 
       {canViewAppointments && (
         <Panel title="قائمة انتظار المواعيد" description="تُخصص أرقام الانتظار لكل منشأة وقسم وتاريخ موعد على حدة."

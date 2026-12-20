@@ -1,3 +1,4 @@
+import { LoadingState } from '../../components/OperationalUI'
 import { SearchInput } from '../../components/forms/SearchInput'
 import { usePatientDirectory } from './usePatientDirectory'
 import { TextField } from '../../components/forms/TextField'
@@ -292,7 +293,7 @@ export function PatientsDirectoryPage() {
           </div>
           {error && <ErrorAlert>{error}</ErrorAlert>}
           {isLoading ? (
-            <div className="p-8 text-center text-sm text-slate-500">جارٍ تحميل سجلات المرضى المرتبطين…</div>
+            <LoadingState label="جارٍ تحميل سجلات المرضى المرتبطين…" />
           ) : filteredRows.length === 0 ? (
             <EmptyState
               title={search ? 'لا يوجد مرضى مطابقون للبحث' : 'لا يوجد مرضى مرتبطون بعد'}

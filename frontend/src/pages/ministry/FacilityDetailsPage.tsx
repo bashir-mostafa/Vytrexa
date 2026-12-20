@@ -1,3 +1,4 @@
+import { LoadingState } from '../../components/OperationalUI'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Building2, GitBranch, Layers3, LayoutDashboard, Plus, Settings2, Users } from 'lucide-react'
@@ -105,7 +106,7 @@ export function FacilityDetailsPage() {
     finally { setAssigning(false) }
   }
 
-  if (loading) return <p className="text-sm text-slate-500">جارٍ تحميل تفاصيل المنشأة…</p>
+  if (loading) return <LoadingState label="جارٍ تحميل تفاصيل المنشأة…" />
   if (!facility) return <div className="space-y-4"><ErrorAlert>{error || 'تعذر العثور على المنشأة.'}</ErrorAlert>
     <button type="button" onClick={() => navigate('/ministry-facilities')} className="text-sm font-semibold text-teal-700">العودة إلى إدارة المنشآت</button></div>
 

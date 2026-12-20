@@ -23,6 +23,7 @@ from accounts.serializers import (
 )
 from accounts.permissions import IsModuleEnabled, HasOrgPermission
 from core.models import Organization, Department
+from core.audit_changes import snapshot_fields, changed_fields
 from core.context import get_current_tenant_id, get_is_ministry_staff, set_current_tenant_id, set_current_user_id
 import hashlib
 import secrets
@@ -355,7 +356,7 @@ class PermissionGroupViewSet(viewsets.ModelViewSet):
         if get_is_ministry_staff() or self.request.user.is_ministry_staff or self.request.user.is_superuser:
             return PermissionGroup.all_objects.filter(
                 deleted_at__isnull=True,
-            ).select_related('organization')
+            ).select_related('organization').prefetch_related('model_users')
         
         if tenant_id:
             groups = PermissionGroup.all_objects.filter(
@@ -375,6 +376,15 @@ class PermissionGroupViewSet(viewsets.ModelViewSet):
     def destroy(self, request, *args, **kwargs):
         return super().destroy(request, *args, **kwargs)
 
+    def check_group_write(self, group=None):
+        user = self.request.user
+        if user.is_superuser:
+            return
+        if user.is_ministry_staff or get_is_ministry_staff():
+            raise PermissionDenied('إدارة المجموعات المركزية متاحة للمدير الأعلى فقط.')
+        if group and (group.is_system or group.model_users.exists()):
+            raise PermissionDenied('تعديل هذه المجموعة متاح للمدير الأعلى فقط.')
+
     def audit_group(self, action, group):
         AuditLog.objects.create(
             user=self.request.user,
@@ -387,8 +397,8 @@ class PermissionGroupViewSet(viewsets.ModelViewSet):
 
     @transaction.atomic
     def perform_create(self, serializer):
-        # Allow ministry/superusers to specify organization (or None for global)
-        if get_is_ministry_staff() or self.request.user.is_superuser:
+        self.check_group_write()
+        if self.request.user.is_superuser:
             group = serializer.save(is_system=False, is_active=True)
         else:
             tenant_id = get_current_tenant_id()
@@ -399,9 +409,14 @@ class PermissionGroupViewSet(viewsets.ModelViewSet):
 
     @transaction.atomic
     def perform_update(self, serializer):
+        self.check_group_write(serializer.instance)
         if serializer.instance.is_system:
-            raise PermissionDenied('System permission presets cannot be modified.')
+            if not self.request.user.is_superuser or set(serializer.validated_data) - {'permissions', 'model_users'}:
+                raise PermissionDenied('يمكن للمدير الأعلى تعديل صلاحيات مجموعة النظام فقط.')
         instance = serializer.instance
+        fields = ('name', 'is_active', 'permissions', 'disabled_permissions')
+        before = snapshot_fields(instance, fields)
+        before['model_users'] = sorted(instance.model_users.values_list('pk', flat=True))
         active = serializer.validated_data.get('is_active', instance.is_active)
         if not active:
             permissions = serializer.validated_data.get(
@@ -413,12 +428,19 @@ class PermissionGroupViewSet(viewsets.ModelViewSet):
             group = serializer.save(is_active=True, permissions=permissions, disabled_permissions={})
         else:
             group = serializer.save()
-        self.audit_group('UPDATE', group)
+        after = snapshot_fields(group, fields)
+        after['model_users'] = sorted(group.model_users.values_list('pk', flat=True))
+        AuditLog.objects.create(
+            user=self.request.user, organization_id=group.organization_id or get_current_tenant_id(),
+            action='UPDATE', resource='permission_group', resource_id=str(group.pk),
+            metadata=changed_fields(before, after),
+        )
 
     @transaction.atomic
     def perform_destroy(self, instance):
+        self.check_group_write(instance)
         if instance.is_system:
-            raise PermissionDenied('System permission presets cannot be deleted.')
+            raise PermissionDenied('لا يمكن حذف مجموعة النظام.')
         instance.deleted_at = timezone.now()
         instance.save(update_fields=['deleted_at', 'updated_at'])
         self.audit_group('DELETE', instance)
@@ -769,6 +791,7 @@ def permission_catalog_view(request):
 
 @api_view(['PATCH'])
 @permission_classes([IsAuthenticated])
+@transaction.atomic
 def user_status_view(request, user_id):
     """
     Update user status (full_name, email, is_active, default_department).
@@ -777,7 +800,7 @@ def user_status_view(request, user_id):
     is_ministry = get_is_ministry_staff() or request.user.is_ministry_staff or request.user.is_superuser
     
     try:
-        user = User.all_objects.get(pk=user_id)
+        user = User.all_objects.select_for_update().get(pk=user_id)
     except User.DoesNotExist:
         return Response(
             {'error': 'المستخدم غير موجود.'},
@@ -790,7 +813,22 @@ def user_status_view(request, user_id):
     
     serializer = UserStatusSerializer(instance=user, data=request.data, partial=True, context={'request': request})
     serializer.is_valid(raise_exception=True)
+    audit_fields = {
+        'full_name': 'full_name', 'email': 'email', 'is_active': 'is_active',
+        'default_department': 'default_department_id', 'deleted_at': 'deleted_at',
+    }
+
+    def audit_values(instance):
+        values = {}
+        for field, attribute in audit_fields.items():
+            value = getattr(instance, attribute)
+            values[field] = value.isoformat() if hasattr(value, 'isoformat') else value
+        return values
+
+    previous = audit_values(user)
     user = serializer.save()
+    current = audit_values(user)
+    changed = [field for field in previous if previous[field] != current[field]]
     
     soft_deleted = user.deleted_at is not None and 'deleted_at' in request.data
     # Audit log
@@ -800,7 +838,11 @@ def user_status_view(request, user_id):
         action='DELETE' if soft_deleted else 'UPDATE',
         resource='user',
         resource_id=str(user.pk),
-        metadata={'fields_updated': list(request.data.keys())},
+        metadata={
+            'fields_updated': list(request.data.keys()),
+            'before': {field: previous[field] for field in changed},
+            'after': {field: current[field] for field in changed},
+        },
     )
     
     return Response(UserSerializer(user, context={'request': request}).data)

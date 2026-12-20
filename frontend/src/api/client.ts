@@ -3,6 +3,7 @@ import axios, {
   type InternalAxiosRequestConfig,
 } from 'axios'
 import { clearTokens, getTokens, setTokens } from './tokenStore'
+import { requestFinished, requestStarted } from './requestActivity'
 
 interface RefreshResponse {
   access: string
@@ -21,12 +22,18 @@ export const apiClient = axios.create({
 })
 
 apiClient.interceptors.request.use((config) => {
+  requestStarted()
   const accessToken = getTokens().access
   if (accessToken) {
     config.headers.set('Authorization', `Bearer ${accessToken}`)
   }
   return config
 })
+
+apiClient.interceptors.response.use(
+  (response) => { requestFinished(); return response },
+  (error: AxiosError) => { requestFinished(); return Promise.reject(error) },
+)
 
 let refreshRequest: Promise<AuthRefreshTokens> | null = null
 

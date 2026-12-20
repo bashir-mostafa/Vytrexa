@@ -1,3 +1,4 @@
+import { LoadingState } from '../../components/OperationalUI'
 import { SearchInput } from '../../components/forms/SearchInput'
 import { TextField } from '../../components/forms/TextField'
 import { TablePagination, useTablePageSize } from '../../components/tables/TablePagination'
@@ -290,7 +291,7 @@ export function DiagnosticsPage() {
 
       <Panel title="سجل طلبات المختبر" description="تُعرض النتائج وحالة التحقق ضمن الطلب الأصلي.">
         {loading ? (
-          <p className="py-8 text-center text-sm text-slate-500">جارٍ تحميل سجلات المختبر…</p>
+          <LoadingState label="جارٍ تحميل سجلات المختبر…" />
         ) : orders.length === 0 ? (
           <EmptyState title="لا توجد طلبات مختبر" description="ستظهر هنا طلبات المختبر المرتبطة بالزيارات السريرية." />
         ) : (

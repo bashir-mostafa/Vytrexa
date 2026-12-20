@@ -66,3 +66,55 @@ def test_model_pull_stream_requires_manage_permission():
         response = client.post('/api/ai/models/pull/', {'model': 'example'}, format='json')
         assert response.status_code == 200
         assert json.loads(b''.join(response.streaming_content))['status'] == 'success'
+
+
+def test_system_group_model_grants_and_dependencies():
+    from accounts.models import PermissionGroup
+    admin = client_for(account(ministry=True, superuser=True))
+    staff = account(ministry=True)
+    client = client_for(staff)
+    group = PermissionGroup.objects.create(name=uuid4().hex, is_system=True)
+    url = f'/api/auth/permission-groups/{group.pk}/'
+    payload = {'permissions': {'ai_models.manage': True}, 'model_users': [staff.pk]}
+    assert admin.patch(url, payload, format='json').status_code == 400
+    payload['permissions']['ai_models.view'] = True
+    assert client.patch(url, payload, format='json').status_code in (400, 403)
+    assert admin.patch(url, payload, format='json').status_code == 200
+    assert client.get('/api/ai/models/downloads/').status_code == 200
+    with patch('ai_assistant.model_views.start_download') as start:
+        start.return_value.pk = 1
+        start.return_value.name = 'example:latest'
+        start.return_value.status = 'running'
+        start.return_value.layers = {}
+        start.return_value.message = ''
+        start.return_value.updated_at = None
+        assert client.post('/api/ai/models/downloads/', {'model': 'example'}, format='json').status_code == 202
+    assert admin.delete(url).status_code == 403
+    assert admin.patch(url, {'permissions': {}}, format='json').status_code == 200
+    assert client.get('/api/ai/models/downloads/').status_code == 403
+
+
+def test_disabled_model_group_keeps_edits_without_granting_access():
+    admin = client_for(account(ministry=True, superuser=True))
+    staff = account(ministry=True)
+    client = client_for(staff)
+    payload = {'name': uuid4().hex, 'permissions': {'ai_models.view': True}, 'model_users': [staff.pk]}
+    response = admin.post('/api/auth/permission-groups/', payload, format='json')
+    assert response.status_code == 201
+    url = '/api/auth/permission-groups/{}/'.format(response.data['id'])
+    assert admin.patch(url, {'is_active': False}, format='json').status_code == 200
+    payload['permissions']['ai_models.select'] = True
+    assert admin.patch(url, payload, format='json').data['permissions'] == payload['permissions']
+    assert client.get('/api/ai/models/downloads/').status_code == 403
+    assert admin.patch(url, {'is_active': True}, format='json').status_code == 200
+    assert client.get('/api/ai/models/downloads/').status_code == 200
+
+
+def test_preset_edits_survive_reseeding():
+    from accounts.permission_presets import seed_permission_groups
+    group = seed_permission_groups()['physician']
+    group.permissions = {'clinical.view': True}
+    group.save(update_fields=['permissions'])
+    refreshed = seed_permission_groups()['physician']
+    assert refreshed.pk == group.pk
+    assert refreshed.permissions == {'clinical.view': True}

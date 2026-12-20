@@ -1,13 +1,9 @@
 import { SearchInput } from '../components/forms/SearchInput'
 import { ArrowRight, HeartPulse, ShieldCheck } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
-import { Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { Navigate } from 'react-router-dom'
 import { getApiErrorMessage } from '../api/client'
 import { useAuth } from '../context/AuthContext'
-
-interface LoginLocationState {
-  from?: string
-}
 
 interface DemoAccount {
   email: string
@@ -30,10 +26,7 @@ const demoCategories = [
 ] as const
 
 export function LoginPage() {
-  const auth = useAuth()
-  const { isAuthenticated, isLoading, login } = auth
-  const navigate = useNavigate()
-  const location = useLocation()
+  const { isAuthenticated, isLoading, login } = useAuth()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -47,7 +40,6 @@ export function LoginPage() {
       void import('../data/demoAccounts.json').then((catalog) => setDemoAccounts(catalog.default))
     }
   }, [])
-  const from = (location.state as LoginLocationState | null)?.from ?? '/dashboard'
   const visibleDemoAccounts = demoAccounts.filter((account) => {
     const query = demoSearch.trim().toLowerCase()
     return (demoCategory === 'all' || account.kind === demoCategory)
@@ -55,24 +47,14 @@ export function LoginPage() {
   })
 
   if (isLoading) return null
-  const noFacilityMinistryMembership =
-    auth.is_ministry_staff && (!auth.active_organization_id || (auth.user?.memberships.length ?? 0) === 0)
-  if (isAuthenticated) {
-    return <Navigate to={noFacilityMinistryMembership || (auth.is_patient_portal && !auth.active_organization_id) ? '/' : from} replace />
-  }
+  if (isAuthenticated) return <Navigate to="/" replace />
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setError('')
     setIsSubmitting(true)
     try {
-      const signedInAuth = await login({ email: email.trim(), password })
-      const ministryWithoutFacilityMembership =
-        signedInAuth.is_ministry_staff && (!signedInAuth.active_organization_id || (signedInAuth.user?.memberships.length ?? 0) === 0)
-      navigate(
-        ministryWithoutFacilityMembership || (signedInAuth.is_patient_portal && !signedInAuth.active_organization_id) ? '/' : from,
-        { replace: true },
-      )
+      await login({ email: email.trim(), password })
     } catch (loginError) {
       setError(getApiErrorMessage(loginError))
     } finally {

@@ -2,6 +2,24 @@
 @tailwind components;
 @tailwind utilities;
 
+.request-loading-bar {
+  display: block;
+  width: 35%;
+  height: 100%;
+  border-radius: 999px;
+  background: #0f766e;
+  animation: request-loading 1.15s ease-in-out infinite;
+}
+
+@keyframes request-loading {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(390%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .request-loading-bar { width: 100%; animation: none; }
+}
+
 .data-table {
   width: 100%;
   border-collapse: separate;

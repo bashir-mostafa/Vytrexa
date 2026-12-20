@@ -1,3 +1,4 @@
+import { LoadingState } from '../../components/OperationalUI'
 import { SearchInput } from '../../components/forms/SearchInput'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
@@ -142,7 +143,7 @@ export function FacilityPrivacyPage() {
         </label>}
         <PrimaryButton type="submit">بحث</PrimaryButton>
       </form>
-      {loading && <p className="text-sm text-slate-500">جارٍ تحميل السجلات…</p>}
+      {loading && <LoadingState label="جارٍ تحميل السجلات…" />}
       {!loading && data && <>
         <p className="text-sm text-slate-500">{data.count} سجل</p>
         {!data.results.length && <p className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600">لا توجد سجلات مطابقة.</p>}

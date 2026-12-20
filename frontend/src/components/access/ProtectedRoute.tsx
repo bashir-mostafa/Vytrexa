@@ -18,7 +18,7 @@ export function ProtectedRoute() {
 
   if (isLoading) return <LoadingScreen />
   if (!isAuthenticated) {
-    return <Navigate to="/login" replace state={{ from: location.pathname }} />
+    return <Navigate to="/login" replace />
   }
   if (user?.must_change_password && location.pathname !== '/account-settings') {
     return <Navigate to="/account-settings" replace />

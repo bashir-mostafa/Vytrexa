@@ -18,6 +18,7 @@ from accounts.permissions import HasOrgPermission
 from core.context import get_current_tenant_id, get_is_ministry_staff
 from core.models import Department, Organization, FacilityType
 from core.serializers import DepartmentWriteSerializer, OrganizationWriteSerializer, FacilityTypeSerializer
+from core.audit_changes import snapshot_fields, changed_fields, ORGANIZATION_AUDIT_FIELDS
 
 
 class FacilityTypeCatalogView(APIView):
@@ -37,14 +38,14 @@ def _paginate_if_requested(request, rows, serializer):
     return paginator.get_paginated_response([serializer(row) for row in page])
 
 
-def _audit(request, action, resource, instance, organization_id):
+def _audit(request, action, resource, instance, organization_id, metadata=None):
     AuditLog.objects.create(
         user=request.user,
         organization_id=organization_id,
         action=action,
         resource=resource,
         resource_id=str(instance.pk),
-        metadata={'name': instance.name},
+        metadata=metadata if metadata is not None else {'name': instance.name},
     )
 
 
@@ -197,11 +198,13 @@ class OrganizationDetailView(WritePermissionMixin, APIView):
             if requested_parent != organization.parent:
                 raise PermissionDenied('Only ministry staff may change an organization parent.')
         with transaction.atomic():
+            before = snapshot_fields(organization, ORGANIZATION_AUDIT_FIELDS)
             instance = serializer.save()
             audit_organization_id = (
                 None if OrganizationListView._is_ministry_user(request) else instance.pk
             )
-            _audit(request, 'UPDATE', 'organization', instance, audit_organization_id)
+            _audit(request, 'UPDATE', 'organization', instance, audit_organization_id,
+                   changed_fields(before, snapshot_fields(instance, ORGANIZATION_AUDIT_FIELDS)))
         return Response(OrganizationWriteSerializer(instance).data)
 
     def _get_organization(self, pk, request):

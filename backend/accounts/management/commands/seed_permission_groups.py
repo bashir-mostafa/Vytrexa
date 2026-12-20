@@ -5,7 +5,7 @@ from accounts.permission_presets import seed_permission_groups
 
 
 class Command(BaseCommand):
-    help = 'Create or refresh Vytrexa global role and permission presets.'
+    help = 'Create missing global role presets without replacing saved permissions.'
 
     @transaction.atomic
     def handle(self, *args, **options):

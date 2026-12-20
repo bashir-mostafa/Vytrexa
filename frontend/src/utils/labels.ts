@@ -125,6 +125,9 @@ export const permissionLabels: Record<string, string> = {
   'sessions.view': 'عرض الجلسات',
   'audit.view': 'عرض سجلات التدقيق',
   'ministry.view': 'عرض حوكمة الوزارة',
+  'ai_models.view': 'عرض نماذج الذكاء الاصطناعي',
+  'ai_models.select': 'تغيير النموذج الفعّال',
+  'ai_models.manage': 'تنزيل النماذج وحذفها',
   'ai_assistant.summarize': 'إنشاء ملخص سريري',
 }
 

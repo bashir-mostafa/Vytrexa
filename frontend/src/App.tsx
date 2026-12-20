@@ -1,7 +1,9 @@
 import { lazy, Suspense } from 'react'
 import { LoadingState } from './components/OperationalUI'
 import { Navigate, Route, Routes } from 'react-router-dom'
+import { MinistryPermissionGroupsPage } from './pages/ministry/MinistryPermissionGroupsPage'
 import { AppShell } from './components/layout/AppShell'
+import { staffPermissions } from './config/navigation'
 import { PermissionGuard } from './components/access/PermissionGuard'
 import { ProtectedRoute } from './components/access/ProtectedRoute'
 import { LoginPage } from './pages/LoginPage'
@@ -346,7 +348,6 @@ export default function App() {
                     'operations.appointments.view',
                     'operations.billing.view',
                     'operations.beds.view',
-                    'operations.stock.view',
                   ]}
                   denyMinistry
                 >
@@ -358,7 +359,7 @@ export default function App() {
               path="/staff"
               element={
                 <PermissionGuard
-                  requiredPermissions={['memberships.manage', 'users.view', 'permissions.manage']}
+                  requiredPermissions={staffPermissions}
                 >
                   <StaffPage />
                 </PermissionGuard>
@@ -476,7 +477,9 @@ export default function App() {
             />
             <Route
               path="/ministry-permission-groups"
-              element={<Navigate to="/ministry-accounts?tab=groups" replace />}
+              element={<PermissionGuard requiredPermissions={['permissions.view']}>
+                <MinistryPermissionGroupsPage />
+              </PermissionGuard>}
             />
             <Route
               path="/ministry-audit"

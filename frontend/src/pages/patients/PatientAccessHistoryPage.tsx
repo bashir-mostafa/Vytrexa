@@ -1,3 +1,4 @@
+import { LoadingState } from '../../components/OperationalUI'
 import { SearchInput } from '../../components/forms/SearchInput'
 import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowRight, History, Search } from 'lucide-react'
@@ -74,7 +75,7 @@ export function PatientAccessHistoryPage() {
       <button type="submit" className="inline-flex items-center gap-2 rounded-xl bg-teal-700 px-4 text-sm font-semibold text-white"><Search size={16} /> بحث</button>
     </form>
     {error && <ErrorAlert>{error}</ErrorAlert>}
-    {loading && <p className="text-sm text-slate-500">جارٍ تحميل السجل…</p>}
+    {loading && <LoadingState label="جارٍ تحميل السجل…" />}
     {!loading && !error && data && <>
       {!data.results.length && <p className="rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-600">لا توجد أحداث وصول مسجلة ضمن النتائج.</p>}
       {data.results.map((event) => <article key={event.id} className="space-y-2 rounded-2xl border border-slate-200 bg-white p-5">

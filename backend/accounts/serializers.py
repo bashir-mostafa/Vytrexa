@@ -24,7 +24,7 @@ def validate_membership_requirements(attrs, instance=None):
     for group_permissions in PermissionGroup.all_objects.filter(
         pk__in=group_ids or [], is_active=True, deleted_at__isnull=True,
     ).values_list('permissions', flat=True):
-        permissions.update(group_permissions or {})
+        permissions.update({key: True for key, enabled in (group_permissions or {}).items() if enabled is True})
     missing = missing_permission_requirements(permissions)
     if missing:
         raise serializers.ValidationError({'extra_permissions': f'فعّل الصلاحيات المطلوبة أولًا: {missing}.'})
@@ -286,10 +286,10 @@ class MeSerializer(serializers.Serializer):
             return {code: True for code in SYSTEM_PERMISSION_CODES}
         if obj.is_ministry_staff:
             from accounts.models import MinistryGovernorateScope
-            from ai_assistant.models import AIModelAccess
+            from ai_assistant.model_service import model_permissions
             scopes = MinistryGovernorateScope.objects.filter(user=obj, is_active=True, governorate__is_active=True)
             permissions = {'ministry.view': True} if scopes.exists() else {}
-            model_access = AIModelAccess.objects.filter(user=obj).values_list('permissions', flat=True).first() or {}
+            model_access = model_permissions(obj)
             for code, enabled in model_access.items():
                 if enabled is True:
                     permissions[code] = True
@@ -354,10 +354,26 @@ class PermissionGroupSerializer(serializers.ModelSerializer):
         default=None,
     )
     
+    model_users = serializers.PrimaryKeyRelatedField(
+        many=True, required=False, queryset=User.all_objects.filter(is_ministry_staff=True, is_superuser=False, deleted_at__isnull=True),
+    )
+
+    def get_fields(self):
+        fields = super().get_fields()
+        if not getattr(getattr(self.context.get('request'), 'user', None), 'is_superuser', False):
+            fields.pop('model_users')
+        return fields
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if not instance.is_active:
+            data['permissions'] = instance.disabled_permissions
+        return data
+
     class Meta:
         model = PermissionGroup
         fields = [
-            'id', 'organization', 'organization_name', 'name', 'permissions',
+            'id', 'organization', 'organization_name', 'name', 'permissions', 'model_users',
             'is_system', 'is_active', 'deleted_at', 'created_at', 'updated_at'
         ]
         read_only_fields = [
@@ -366,7 +382,13 @@ class PermissionGroupSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         if 'permissions' in attrs:
-            from accounts.permission_presets import missing_permission_requirements
+            from accounts.permission_presets import missing_permission_requirements, MODEL_PERMISSIONS
+            values = attrs['permissions']
+            if not isinstance(values, dict) or any(type(v) is not bool for v in values.values()):
+                raise serializers.ValidationError('قيم الصلاحيات غير صالحة.')
+            if any(values.get(key) for key in MODEL_PERMISSIONS) and not getattr(getattr(self.context.get('request'), 'user', None), 'is_superuser', False):
+                raise serializers.ValidationError('منح صلاحيات النماذج متاح للمدير الأعلى فقط.')
+            attrs['permissions'] = {key: True for key, enabled in values.items() if enabled}
             missing = missing_permission_requirements(attrs['permissions'])
             if missing:
                 raise serializers.ValidationError({'permissions': f'فعّل الصلاحيات المطلوبة أولًا: {missing}.'})

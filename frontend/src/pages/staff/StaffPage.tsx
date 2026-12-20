@@ -1,3 +1,4 @@
+import { LoadingState } from '../../components/OperationalUI'
 import { ModernSelect } from '../../components/forms/ModernSelect'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useFacilityTypeLabel } from '../../hooks/useFacilityTypeLabel'
@@ -132,6 +133,8 @@ export function StaffPage() {
   const auth = useAuth()
   const { types: facilityTypes, error: catalogError } = useFacilityTypes(true)
   const canViewUsers = auth.hasPermission('users.view')
+  const canViewMemberships = auth.hasPermission('memberships.view')
+  const canViewPermissions = auth.hasPermission('permissions.view')
   const canManageMemberships = auth.hasPermission('memberships.manage')
   const canManagePermissions = auth.hasPermission('permissions.manage')
   const canManageOrganizations = auth.hasPermission('organizations.manage')
@@ -186,7 +189,7 @@ export function StaffPage() {
     } else {
       setUsers([])
     }
-    if (canManageMemberships) {
+    if (canViewMemberships) {
       try {
         const response = await apiClient.get<ListResponse<Membership>>('/api/auth/memberships/')
         const activeMemberships = asList(response.data).filter((item) => item.deleted_at === null)
@@ -234,7 +237,7 @@ export function StaffPage() {
     setLoading(false)
   }, [
     auth.active_organization_id,
-    canManageMemberships,
+    canViewMemberships,
     canManageDepartments,
     canManagePermissions,
     canViewLicenses,
@@ -673,7 +676,7 @@ export function StaffPage() {
       {canManageMemberships && (
         <Panel title="إضافة مستخدم موجود إلى هذه المنشأة" description="حسابات المستخدمين للقراءة فقط عبر الواجهة الحالية؛ تربط العضويات الحسابات الموجودة بالمنشآت.">
           <div className="flex flex-col sm:flex-row gap-2 mb-3">
-            <PrimaryButton onClick={() => setUserOnboardingOpen(true)}><Plus size={15} />إضافة مستخدم جديد</PrimaryButton>
+            {auth.hasPermission('users.manage') && <PrimaryButton onClick={() => setUserOnboardingOpen(true)}><Plus size={15} />إضافة مستخدم جديد</PrimaryButton>}
             <SecondaryButton>ربط مستخدم موجود</SecondaryButton>
           </div>
           <form className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" onSubmit={(event) => void createMembership(event)}>
@@ -712,11 +715,9 @@ export function StaffPage() {
         </Panel>
       )}
 
-      <Panel title="عضويات المنشأة">
-        {!canManageMemberships && !canViewUsers ? (
-          <ErrorAlert>يتطلب عرض الموظفين صلاحية <code>users.view</code>، ويتطلب تعديل العضويات صلاحية <code>memberships.manage</code>.</ErrorAlert>
-        ) : loading ? (
-          <p className="py-6 text-center text-sm text-slate-500">جارٍ تحميل صلاحيات الموظفين…</p>
+      {canViewMemberships && <Panel title="عضويات المنشأة">
+        {loading ? (
+          <LoadingState label="جارٍ تحميل صلاحيات الموظفين…" />
         ) : currentMemberships.length === 0 ? (
           <EmptyState title="لا توجد عضويات للمنشأة" description="ستظهر هنا عضويات المنشأة النشطة." />
         ) : (
@@ -811,20 +812,20 @@ export function StaffPage() {
             ))}
           </div>
         )}
-      </Panel>
+      </Panel>}
 
-      {canManagePermissions && (
+      {canViewPermissions && (
         <div className="space-y-4">
-          <div className="flex gap-2">
+          {canManagePermissions && canManageMemberships && <div className="flex gap-2">
             <PrimaryButton onClick={() => setPermissionMatrixOpen(true)}><KeyRound size={15} />محدد الأذونات</PrimaryButton>
-          </div>
+          </div>}
           <PermissionGroupsManager mode="facility" />
         </div>
       )}
 
       {canViewUsers && (
         <Panel title="دليل المستخدمين" description="تتيح واجهة الحسابات حاليًا عرض المستخدمين دون تعديلهم.">
-          {loading ? <p className="py-5 text-center text-sm text-slate-500">جارٍ تحميل المستخدمين…</p> : users.length === 0 ? <EmptyState title="لا يوجد مستخدمون متاحون" description="سيظهر هنا المستخدمون ضمن نطاق الواجهة الحالية." /> : (
+          {loading ? <LoadingState label="جارٍ تحميل المستخدمين…" /> : users.length === 0 ? <EmptyState title="لا يوجد مستخدمون متاحون" description="سيظهر هنا المستخدمون ضمن نطاق الواجهة الحالية." /> : (
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {users.map((user) => (
                 <article key={user.id} className="rounded-xl border border-slate-200 p-4">

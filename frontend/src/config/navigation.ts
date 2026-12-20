@@ -26,7 +26,6 @@ export interface NavigationItem {
   requiredPermissions: string[]
   moduleKeys?: string[]
   ministryOnly?: boolean
-  facilityTypes?: string[]
 }
 
 export interface NavigationGroup {
@@ -40,7 +39,7 @@ const groupDefinitions = [
   { id: 'ministry-geography', title: 'الهيكل الإداري', ids: ['ministry-governorates', 'ministry-administrative-units'] },
   { id: 'ministry-facility-management', title: 'إدارة المنشآت', ids: ['ministry-facilities', 'ministry-facility-types', 'ministry-departments'] },
   { id: 'ministry-workforce', title: 'الكوادر والتراخيص', ids: ['ministry-professionals', 'ministry-licenses'] },
-  { id: 'ministry-access', title: 'إدارة الحسابات', ids: ['ministry-accounts', 'ministry-scopes'] },
+  { id: 'ministry-access', title: 'إدارة الحسابات', ids: ['ministry-accounts', 'ministry-permission-groups', 'ministry-scopes'] },
   { id: 'ministry-compliance', title: 'الرقابة والتدقيق', ids: ['ministry-audit'] },
   { id: 'ministry-ai', title: 'الذكاء الاصطناعي', ids: ['ministry-ai-models'] },
   { id: 'care', title: 'المرضى والرعاية', ids: ['patients', 'reception', 'clinical', 'inpatient', 'care-services'] },
@@ -60,6 +59,11 @@ export function groupNavigationItems(items: NavigationItem[]): NavigationGroup[]
   if (remaining.length) groups.push({ id: 'other', title: 'أقسام أخرى', items: remaining })
   return groups
 }
+
+export const staffPermissions = [
+  'users.view', 'memberships.view', 'memberships.manage', 'permissions.view', 'permissions.manage',
+  'organizations.manage', 'departments.manage',
+]
 
 export const navigationItems: NavigationItem[] = [
   { id: 'ministry-departments', title: 'الأقسام الرئيسية', path: '/ministry-departments',
@@ -176,23 +180,20 @@ export const navigationItems: NavigationItem[] = [
     description: 'الزيارات والتشخيصات والوصفات والطلبات السريرية.',
     icon: Activity,
     requiredPermissions: ['clinical.view'],
-    moduleKeys: ['clinical', 'encounters'],
-    facilityTypes: ['hospital', 'clinic'],
+    moduleKeys: ['clinical'],
   },
   {
     id: 'operations',
     title: 'العمليات',
     path: '/operations',
-    description: 'المواعيد والفوترة ومخزون الأدوية والأجنحة وإدخال المرضى إلى الأسرّة.',
+    description: 'المواعيد والفوترة والأجنحة وإدخال المرضى إلى الأسرّة.',
     icon: CalendarDays,
     requiredPermissions: [
       'operations.appointments.view',
       'operations.billing.view',
       'operations.beds.view',
-      'operations.stock.view',
     ],
     moduleKeys: ['operations'],
-    facilityTypes: ['hospital', 'clinic', 'pharmacy'],
   },
   {
     id: 'diagnostics',
@@ -201,8 +202,7 @@ export const navigationItems: NavigationItem[] = [
     description: 'طلبات المختبر وإدخال النتائج والتحقق منها.',
     icon: FlaskConical,
     requiredPermissions: ['lab.view'],
-    moduleKeys: ['diagnostics', 'laboratory'],
-    facilityTypes: ['lab', 'hospital', 'clinic'],
+    moduleKeys: ['diagnostics'],
   },
   {
     id: 'pharmacy',
@@ -212,7 +212,6 @@ export const navigationItems: NavigationItem[] = [
     icon: Pill,
     requiredPermissions: ['pharmacy.view'],
     moduleKeys: ['pharmacy'],
-    facilityTypes: ['pharmacy', 'hospital', 'clinic'],
   },
   {
     id: 'staff',
@@ -220,8 +219,7 @@ export const navigationItems: NavigationItem[] = [
     path: '/staff',
     description: 'عضويات الموظفين وأدوارهم وصلاحيات المنشأة.',
     icon: UsersRound,
-    requiredPermissions: ['memberships.manage', 'users.view'],
-    moduleKeys: ['staff', 'users'],
+    requiredPermissions: staffPermissions,
   },
   {
     id: 'audit',
@@ -230,7 +228,6 @@ export const navigationItems: NavigationItem[] = [
     description: 'مراجعة أحداث الوصول والعمليات في هذه المنشأة.',
     icon: ShieldCheck,
     requiredPermissions: ['audit.view'],
-    moduleKeys: ['audit', 'audit_logs'],
   },
   // Super Admin only: Accounts Management
   {
@@ -251,7 +248,7 @@ export function isNavigationItemAvailable(
   auth: Pick<AuthState, 'is_ministry_staff' | 'permissions' | 'active_organization_id' | 'organizations' | 'is_superuser' | 'user'>,
 ): boolean {
   if (item.id === 'accounts-management-hidden') return false
-  if (item.id === 'ministry-permission-groups') return false
+  if (item.id === 'ministry-permission-groups') return auth.is_superuser || (auth.is_ministry_staff && auth.permissions['permissions.view'] === true)
   // Super admin can access everything — including Accounts Management and
   // Ministry Governance — regardless of active organization, enabled modules,
   // or membership permissions. ask (task 3) requires `is_superuser` to always
@@ -284,43 +281,18 @@ export function isNavigationItemAvailable(
     return item.ministryOnly === true
   }
 
-  // Ministry-only items
-  if (item.ministryOnly && !auth.is_ministry_staff) return false
+  if (item.ministryOnly || !auth.active_organization_id) return false
+  if (item.id === 'facility-privacy' && auth.permissions['patients.view'] !== true) return false
+  if (!item.requiredPermissions.some(key => auth.permissions[key] === true)) return false
+  const organization = auth.organizations.find(org => org.id === auth.active_organization_id)
+  if (!organization || organization.organization_is_active === false) return false
+  return !item.moduleKeys?.length || item.moduleKeys.some(key => organization.enabled_modules?.[key] === true)
+}
 
-  // If no active organization and not ministry staff, return false
-  if (!auth.active_organization_id && !auth.is_ministry_staff) return false
-  if (item.id === 'facility-privacy' && !auth.permissions['patients.view']) return false
-
-  // Ministry staff without active organization can only see ministry-only items
-  // and the Accounts Management page (it is organization-agnostic).
-  if (!auth.active_organization_id && auth.is_ministry_staff && !auth.is_superuser) return false
-
-  // Check required permissions for non-ministry users
-  if (!auth.is_ministry_staff && !auth.is_superuser) {
-    if (!item.requiredPermissions.some((permission) => auth.permissions[permission] === true)) {
-      return false
-    }
-  }
-
-  // For ministry staff with active organization
-  if (auth.is_ministry_staff && auth.active_organization_id && !auth.is_superuser) {
-    const organization = auth.organizations.find(
-      (candidate) => candidate.id === auth.active_organization_id,
-    )
-    if (!organization) return false
-    if (
-      item.facilityTypes?.length &&
-      !item.facilityTypes.includes(organization.org_type)
-    ) {
-      return false
-    }
-    const configuredKeys = (item.moduleKeys ?? []).filter((key) =>
-      Object.prototype.hasOwnProperty.call(organization.enabled_modules, key),
-    )
-    return configuredKeys.length === 0 ||
-      configuredKeys.some((key) => organization.enabled_modules[key] === true)
-  }
-
-  // Default: show the item
-  return true
+export function canOpenFacilityPath(pathname: string, auth: AuthState) {
+  const path = pathname.toLowerCase().split('/')[1]
+  if (path.startsWith('ministry-')) return false
+  const item = navigationItems.find(candidate => candidate.path === '/' + path)
+  if (!item || item.id === 'accounts-management-hidden') return true
+  return isNavigationItemAvailable(item, auth)
 }

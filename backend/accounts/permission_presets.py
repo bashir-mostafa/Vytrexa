@@ -1,7 +1,10 @@
 from accounts.models import PermissionGroup
 
 
+MODEL_PERMISSIONS = ('ai_models.view', 'ai_models.select', 'ai_models.manage')
+
 SYSTEM_PERMISSION_CODES = (
+    *MODEL_PERMISSIONS,
     'patients.view',
     'patients.create',
     'patients.manage',
@@ -58,6 +61,8 @@ SYSTEM_PERMISSION_CODES = (
 )
 
 PERMISSION_REQUIRES = {
+    'ai_models.select': ('ai_models.view',),
+    'ai_models.manage': ('ai_models.view',),
     'users.manage': ('users.view',),
     'users.password.reset': ('users.manage',),
     'memberships.manage': ('memberships.view', 'permissions.view', 'users.view'),
@@ -86,7 +91,7 @@ def missing_permission_requirements(permissions):
             for code, requirements in PERMISSION_REQUIRES.items()
             if permissions.get(code) and any(not permissions.get(required) for required in requirements)}
 
-_FACILITY_ADMIN = frozenset(SYSTEM_PERMISSION_CODES)
+_FACILITY_ADMIN = frozenset(SYSTEM_PERMISSION_CODES).difference(MODEL_PERMISSIONS)
 
 PERMISSION_GROUP_PRESETS = {
     'facility_admin': (
@@ -187,7 +192,7 @@ PERMISSION_GROUP_PRESETS = {
 
 
 def seed_permission_groups():
-    """Create or refresh global, read-only system permission presets."""
+    """Create missing presets and preserve administrator edits."""
     groups = {}
     for key, (name, permission_codes) in PERMISSION_GROUP_PRESETS.items():
         group = PermissionGroup.all_objects.filter(
@@ -200,14 +205,14 @@ def seed_permission_groups():
             'deleted_at': None,
         }
         if group is None:
+            for code, required in PERMISSION_REQUIRES.items():
+                if code in permission_codes:
+                    defaults['permissions'].update(dict.fromkeys(required, True))
             group = PermissionGroup.all_objects.create(
                 organization=None,
                 name=name,
                 **defaults,
             )
-        else:
-            for field, value in defaults.items():
-                setattr(group, field, value)
-            group.save(update_fields=['permissions', 'is_system', 'deleted_at', 'updated_at'])
+
         groups[key] = group
     return groups

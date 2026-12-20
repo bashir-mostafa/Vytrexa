@@ -19,6 +19,7 @@ from clinical.models import ClinicalOrder, Diagnosis, Encounter
 from core.context import set_current_user_id, set_is_ministry_staff
 from core.models import Department, DepartmentTemplate, Organization, FacilityType, Governorate
 from core.department_templates import assign_department, department_name_key
+from core.audit_changes import snapshot_fields, changed_fields, ORGANIZATION_AUDIT_FIELDS
 from ministry.permissions import IsMinistryStaff
 from ministry.serializers import (
     OrganizationSummarySerializer,
@@ -94,8 +95,10 @@ class FacilityTypeViewSet(MinistryViewMixin, viewsets.ModelViewSet):
         self.audit('CREATE', 'facility_type', obj, {'code': obj.code, 'name': obj.name})
 
     def perform_update(self, serializer):
+        fields = ('name', 'description', 'default_modules', 'allowed_modules', 'is_active')
+        before = snapshot_fields(serializer.instance, fields)
         obj = serializer.save()
-        self.audit('UPDATE', 'facility_type', obj, {'code': obj.code, 'name': obj.name, 'is_active': obj.is_active})
+        self.audit('UPDATE', 'facility_type', obj, changed_fields(before, snapshot_fields(obj, fields)))
 
     def require_permission(self, code):
         if self.request.user.is_superuser:
@@ -160,10 +163,12 @@ class GovernorateViewSet(MinistryViewMixin, viewsets.ModelViewSet):
     @transaction.atomic
     def perform_update(self, serializer):
         previous_name = serializer.instance.name
+        fields = ('name', 'is_active')
+        before = snapshot_fields(serializer.instance, fields)
         instance = serializer.save()
         if previous_name != instance.name:
             Organization.objects.filter(governorate=previous_name).update(governorate=instance.name)
-        self.audit('UPDATE', 'governorate', instance, {'name': instance.name, 'is_active': instance.is_active})
+        self.audit('UPDATE', 'governorate', instance, changed_fields(before, snapshot_fields(instance, fields)))
 
 
 class GovernorateScopeSerializer(serializers.ModelSerializer):
@@ -346,13 +351,14 @@ class FacilityViewSet(
     def perform_update(self, serializer):
         require_governorate(self.request.user, 'facilities.update', serializer.instance.governorate)
         require_governorate(self.request.user, 'facilities.update', serializer.validated_data.get('governorate', serializer.instance.governorate))
+        before = snapshot_fields(serializer.instance, ORGANIZATION_AUDIT_FIELDS)
         organization = serializer.save()
         self.check_scope_parent(organization)
         self.audit(
             'UPDATE',
             'organization',
             organization,
-            {'name': organization.name, 'org_type': organization.org_type},
+            changed_fields(before, snapshot_fields(organization, ORGANIZATION_AUDIT_FIELDS)),
         )
 
     @transaction.atomic
@@ -362,9 +368,10 @@ class FacilityViewSet(
         organization = get_object_or_404(self.get_queryset().select_for_update(), pk=kwargs['pk'])
         require_governorate(request.user, 'facilities.update', organization.governorate)
         active = serializers.BooleanField().run_validation(request.data['is_active'])
+        previous = organization.is_active
         organization.is_active = active
         organization.save(update_fields=['is_active', 'updated_at'])
-        self.audit('UPDATE', 'organization', organization, {'is_active': active})
+        self.audit('UPDATE', 'organization', organization, {'before': {'is_active': previous}, 'after': {'is_active': active}})
         return Response({'id': organization.pk, 'is_active': active})
 
     @transaction.atomic

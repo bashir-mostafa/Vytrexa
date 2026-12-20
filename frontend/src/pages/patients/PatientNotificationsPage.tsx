@@ -1,3 +1,4 @@
+import { LoadingState } from '../../components/OperationalUI'
 import { useCallback, useEffect, useState } from 'react'
 import { Bell, Check, CheckCheck } from 'lucide-react'
 import { Link } from 'react-router-dom'
@@ -58,7 +59,7 @@ export function PatientNotificationsPage() {
       <Link to="/patient-portal/history" className="mt-3 inline-flex text-sm font-semibold text-teal-700">عرض سجل الوصول التفصيلي</Link>
     </header>
     {error && <ErrorAlert>{error}</ErrorAlert>}
-    {loading && <p className="text-sm text-slate-500">جارٍ تحميل التنبيهات…</p>}
+    {loading && <LoadingState label="جارٍ تحميل التنبيهات…" />}
     {!loading && data && <>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm font-semibold text-slate-700">{data.unread_count} تنبيه غير مقروء</p>

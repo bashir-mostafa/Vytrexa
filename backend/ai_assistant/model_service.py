@@ -5,10 +5,20 @@ from urllib.request import Request, urlopen
 
 from django.conf import settings
 
-from .models import AIModelConfiguration
+from accounts.permission_presets import MODEL_PERMISSIONS
+from .models import AIModelAccess, AIModelConfiguration
 
-MODEL_PERMISSIONS = ('ai_models.view', 'ai_models.select', 'ai_models.manage')
 MODEL_NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$')
+
+
+def model_permissions(user):
+    if not user.is_ministry_staff:
+        return {}
+    grants = AIModelAccess.objects.filter(user=user).values_list('permissions', flat=True).first() or {}
+    groups = user.model_permission_groups.filter(is_active=True, deleted_at__isnull=True)
+    for permissions in groups.values_list('permissions', flat=True):
+        grants.update({code: True for code in MODEL_PERMISSIONS if permissions.get(code) is True})
+    return {code: True for code in MODEL_PERMISSIONS if grants.get(code) is True} if grants.get('ai_models.view') is True else {}
 
 
 def valid_model_name(value):

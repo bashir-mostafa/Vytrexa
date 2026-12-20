@@ -217,6 +217,7 @@ class PermissionGroup(models.Model):
     permissions = models.JSONField(default=dict)  # JSONB in PostgreSQL
     is_system = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)
+    model_users = models.ManyToManyField(User, blank=True, related_name='model_permission_groups')
     disabled_permissions = models.JSONField(default=dict, editable=False)
     deleted_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -310,7 +311,7 @@ class Membership(models.Model):
             permission_group__deleted_at__isnull=True, permission_group__is_active=True,
         ):
             pg_perms = mg.permission_group.permissions or {}
-            effective.update(pg_perms)
+            effective.update({key: True for key, enabled in pg_perms.items() if enabled is True and not key.startswith('ai_models.')})
         return effective
 
 

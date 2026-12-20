@@ -11,3 +11,13 @@ class AIModelConfiguration(models.Model):
 class AIModelAccess(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='ai_model_access')
     permissions = models.JSONField(default=dict)
+
+
+class ModelDownload(models.Model):
+    name = models.CharField(max_length=200, unique=True)
+    status = models.CharField(max_length=20, default='paused')
+    run_id = models.UUIDField(null=True)
+    layers = models.JSONField(default=dict)
+    message = models.TextField(blank=True, default='')
+    updated_at = models.DateTimeField(auto_now=True)
+    created_at = models.DateTimeField(auto_now_add=True)

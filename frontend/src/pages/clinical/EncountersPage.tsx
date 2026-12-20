@@ -1,3 +1,4 @@
+import { LoadingState } from '../../components/OperationalUI'
 import { SearchInput } from '../../components/forms/SearchInput'
 import { DataTable } from '../../components/tables/DataTable'
 import { TableAction } from '../../components/tables/TableAction'
@@ -181,7 +182,7 @@ export function EncountersPage() {
 
         {loadError && <div className="mb-4"><ErrorAlert>{loadError}</ErrorAlert></div>}
         {isLoading ? (
-          <div className="p-8 text-center text-sm text-slate-500">جارٍ تحميل الزيارات…</div>
+          <LoadingState label="جارٍ تحميل الزيارات…" />
         ) : filteredEncounters.length === 0 ? (
           <EmptyState title={encounters.length ? 'لا توجد زيارات تطابق عوامل التصفية' : 'لا توجد زيارات بعد'} description={encounters.length ? 'عدّل عوامل التصفية لعرض نتائج أخرى.' : 'ستظهر الزيارات الجديدة في هذا السجل.'} />
         ) : (

@@ -1,3 +1,4 @@
+import { LoadingState } from '../../components/OperationalUI'
 import { SearchInput } from '../../components/forms/SearchInput'
 import { TablePagination, useTablePageSize } from '../../components/tables/TablePagination'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
@@ -258,7 +259,7 @@ export function ReceptionPage() {
         <TablePagination page={page} total={data.count} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={changePageSize} disabled={loading} />
       </section>
     </>}
-    {loading && <p className="text-sm text-slate-500">جارٍ تحميل القائمة…</p>}
+    {loading && <LoadingState label="جارٍ تحميل القائمة…" />}
     {booking && data && <Modal title={editing ? 'تعديل الموعد' : 'حجز موعد'} onClose={() => { if (!busy) setBooking(false) }}>
       <form className="space-y-4" onSubmit={(event) => void saveBooking(event)}>
         {!editing && <PatientLookup selected={patient} onSelect={setPatient} />}

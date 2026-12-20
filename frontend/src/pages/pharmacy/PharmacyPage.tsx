@@ -1,3 +1,4 @@
+import { LoadingState } from '../../components/OperationalUI'
 import { SearchInput } from '../../components/forms/SearchInput'
 import { DataTable } from '../../components/tables/DataTable'
 import { TablePagination, useTablePageSize } from '../../components/tables/TablePagination'
@@ -282,7 +283,7 @@ export function PharmacyPage() {
           </form>
         )}
         {loading ? (
-          <p className="py-6 text-center text-sm text-slate-500">جارٍ تحميل المخزون…</p>
+          <LoadingState label="جارٍ تحميل المخزون…" />
         ) : stock.length === 0 ? (
           <EmptyState title="لا توجد دفعات مخزون" description="ستظهر هنا دفعات الأدوية المضافة لهذه المنشأة." />
         ) : (
@@ -315,7 +316,7 @@ export function PharmacyPage() {
 
       <Panel title="عمليات الصرف الأخيرة">
         {loading ? (
-          <p className="py-6 text-center text-sm text-slate-500">جارٍ تحميل سجلات الصرف…</p>
+          <LoadingState label="جارٍ تحميل سجلات الصرف…" />
         ) : dispenseRows.length === 0 ? (
           <EmptyState title="لا توجد سجلات صرف" description="ستظهر هنا عمليات الصرف الكاملة والجزئية." />
         ) : (

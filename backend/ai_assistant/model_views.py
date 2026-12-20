@@ -10,9 +10,12 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.models import AuditLog, User
-from .models import AIModelAccess, AIModelConfiguration
+from .models import AIModelAccess, AIModelConfiguration, ModelDownload
+from .downloads import start_download
+from django.utils import timezone
+from datetime import timedelta
 from .model_service import (
-    MODEL_PERMISSIONS, active_model, canonical_name, installed_models, is_local_model,
+    MODEL_PERMISSIONS, model_permissions, active_model, canonical_name, installed_models, is_local_model,
     ollama_request, remote_model_name, valid_model_name,
 )
 
@@ -28,7 +31,7 @@ class ModelPermission(BasePermission):
             return True
         if not user.is_ministry_staff or getattr(view, 'superuser_only', False):
             return False
-        access = AIModelAccess.objects.filter(user=user).values_list('permissions', flat=True).first() or {}
+        access = model_permissions(user)
         return access.get(getattr(view, 'required_model_permission', 'ai_models.view')) is True
 
 
@@ -129,6 +132,56 @@ class PullModelView(ModelAPIView):
                 yield (json.dumps({'error': 'تعذر تنزيل النموذج.'}, ensure_ascii=False) + '\n').encode('utf-8')
 
         return StreamingHttpResponse(stream(), content_type='application/x-ndjson')
+
+
+def download_data(download):
+    return {
+        'id': download.pk, 'name': download.name, 'status': download.status,
+        'layers': download.layers, 'message': download.message, 'updated_at': download.updated_at,
+    }
+
+
+class ModelDownloadsView(ModelAPIView):
+    def get(self, request):
+        ModelDownload.objects.filter(status='running', updated_at__lt=timezone.now() - timedelta(minutes=10)).update(
+            status='interrupted', message='انقطع اتصال عامل التنزيل. يمكنك الاستئناف.',
+        )
+        return Response([download_data(row) for row in ModelDownload.objects.order_by('-updated_at')[:50]])
+
+    def post(self, request):
+        if not request.user.is_superuser:
+            access = model_permissions(request.user)
+            if not access.get('ai_models.manage'):
+                raise PermissionDenied()
+        name = canonical_name(self.model_name(request))
+        if len(name) > 200:
+            raise ValidationError({'model': 'اسم النموذج طويل جدًا.'})
+        if remote_model_name(name):
+            raise ValidationError({'model': 'تنزيل النماذج السحابية غير متاح في هذه الصفحة.'})
+        self.audit(request, 'download_started', name)
+        return Response(download_data(start_download(name)), status=202)
+
+
+class ModelDownloadControlView(ModelAPIView):
+    required_model_permission = 'ai_models.manage'
+
+    def post(self, request, pk):
+        download = ModelDownload.objects.filter(pk=pk).first()
+        if not download:
+            raise ValidationError({'download': 'طلب التنزيل غير موجود.'})
+        action = request.data.get('action')
+        if action == 'resume':
+            download = start_download(download.name)
+        elif action in ('pause', 'cancel'):
+            status = 'paused' if action == 'pause' else 'cancelled'
+            ModelDownload.objects.filter(pk=pk, status__in=['running', 'paused', 'interrupted', 'failed']).update(
+                status=status, updated_at=timezone.now(),
+            )
+            download.refresh_from_db()
+        else:
+            raise ValidationError({'action': 'الإجراء غير صالح.'})
+        self.audit(request, 'download_' + action, download.name)
+        return Response(download_data(download))
 
 
 class ModelAccessView(ModelAPIView):

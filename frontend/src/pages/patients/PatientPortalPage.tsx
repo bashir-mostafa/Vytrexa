@@ -1,3 +1,4 @@
+import { LoadingState } from '../../components/OperationalUI'
 import { useCallback, useEffect, useState } from 'react'
 import { ShieldCheck } from 'lucide-react'
 import { Link } from 'react-router-dom'
@@ -108,7 +109,7 @@ export function PatientPortalPage() {
       </header>
       {error && <ErrorAlert>{error}</ErrorAlert>}
       {success && <SuccessAlert>{success}</SuccessAlert>}
-      {!data && !error && <p className="text-sm text-slate-500">جارٍ تحميل الطلبات…</p>}
+      {!data && !error && <LoadingState label="جارٍ تحميل الطلبات…" />}
       {data && <>
         <section className="space-y-3">
           <h2 className="text-xl font-bold text-slate-900">طلبات الوصول</h2>

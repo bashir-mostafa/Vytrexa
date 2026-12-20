@@ -24,6 +24,7 @@ import { useState } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
+  canOpenFacilityPath,
   navigationItems,
   isNavigationItemAvailable,
   groupNavigationItems,
@@ -31,6 +32,7 @@ import {
 } from '../../config/navigation'
 import { useAuth } from '../../context/AuthContext'
 import { OrganizationSwitcher } from './OrganizationSwitcher'
+import { AccessDenied } from '../access/PermissionGuard'
 import { RoleGuide } from '../access/RoleGuide'
 import { RouteBreadcrumbs } from './RouteBreadcrumbs'
 import { roleLabel as translateRoleLabel } from '../../utils/labels'
@@ -41,6 +43,7 @@ export function AppShell() {
   const unreadNotifications = usePatientNotifications(auth.user?.id, auth.is_patient_portal)
   const location = useLocation()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const allowed = auth.is_superuser || auth.is_ministry_staff || canOpenFacilityPath(location.pathname, auth)
   const visibleItems = navigationItems.filter((item) => isNavigationItemAvailable(item, auth))
   const navigationGroups = groupNavigationItems(
     visibleItems.filter((item) => (auth.is_ministry_staff ? item.ministryOnly : !item.ministryOnly)),
@@ -235,12 +238,12 @@ export function AppShell() {
           </div>
         </header>
 
-        <RouteBreadcrumbs />
+        {allowed && <RouteBreadcrumbs />}
         <main
           className={`mx-auto w-full min-w-0 px-4 py-7 sm:px-7 sm:py-9 lg:px-10 ${['/ministry-accounts', '/accounts-management', '/ministry-professionals', '/ministry-licenses'].includes(location.pathname) ? 'max-w-none' : 'max-w-[1500px]'}`}
         >
           <Suspense fallback={<LoadingState />}>
-            <Outlet />
+            {allowed ? <Outlet /> : <AccessDenied />}
           </Suspense>
         </main>
       </div>
