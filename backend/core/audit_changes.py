@@ -19,5 +19,5 @@ def changed_fields(before, after):
 
 
 ORGANIZATION_AUDIT_FIELDS = (
-    'name', 'org_type', 'governorate', 'parent_id', 'enabled_modules', 'is_active',
+    'name', 'org_type', 'governorate', 'parent_id', 'latitude', 'longitude', 'enabled_modules', 'is_active',
 )

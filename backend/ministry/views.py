@@ -1,5 +1,5 @@
 from django.db import connection, transaction
-from django.db.models import Count, Prefetch, Q
+from django.db.models import Count, Exists, OuterRef, Prefetch, Q, Subquery
 from django.db.models.functions import Substr
 from django.utils import timezone
 from django.shortcuts import get_object_or_404
@@ -230,7 +230,13 @@ class ScopeOptionsViewSet(MinistryViewMixin, viewsets.ViewSet):
 
 
 class ManagerAssignmentSerializer(serializers.Serializer):
-    email = serializers.EmailField()
+    email = serializers.EmailField(required=False)
+    user_id = serializers.IntegerField(min_value=1, required=False)
+
+    def validate(self, attrs):
+        if len(attrs) != 1:
+            raise ValidationError('اختر حسابًا واحدًا.')
+        return attrs
 
 
 class ManagerRevocationSerializer(serializers.Serializer):
@@ -284,9 +290,40 @@ class FacilityViewSet(
             raise ValidationError({'detail': 'مجموعة مسؤول المنشأة غير مهيأة.'})
         return group
 
+    def manager_candidates(self, facility):
+        memberships = Membership.objects.filter(user_id=OuterRef('pk'), deleted_at__isnull=True)
+        local = memberships.filter(organization=facility)
+        active = memberships.filter(is_active=True, organization__deleted_at__isnull=True,
+                                    organization__is_active=True)
+        names = allowed_governorates(self.request.user, 'users.view')
+        if names is not None:
+            active = active.filter(Q(organization=facility) | Q(organization__governorate__in=names))
+        return User.objects.filter(
+            is_active=True, deleted_at__isnull=True, is_ministry_staff=False, is_superuser=False,
+        ).annotate(
+            local=Exists(local.filter(is_active=True)),
+            workplace=Subquery(active.order_by('-is_primary', 'pk').values('organization__name')[:1]),
+        ).filter(Exists(active)).exclude(Exists(local.filter(is_active=False))).exclude(
+            Exists(local.filter(membership_groups__permission_group=self.manager_group()))
+        ).order_by('-local', 'full_name', 'pk')
+
     @action(detail=True, methods=['get', 'post', 'delete'], url_path='managers')
     def managers(self, request, pk=None):
         if request.method in {'GET', 'HEAD'}:
+            if request.query_params.get('candidates') == '1':
+                facility = self.manager_facility('managers.assign')
+                if not facility.is_active:
+                    raise ValidationError({'detail': 'المنشأة معطّلة.'})
+                users = self.manager_candidates(facility)
+                query = request.query_params.get('search', '').strip()[:255]
+                if query:
+                    users = users.filter(Q(full_name__icontains=query) | Q(email__icontains=query)
+                                         | Q(username__icontains=query))
+                page = serializers.IntegerField(min_value=1, max_value=1000000).run_validation(
+                    request.query_params.get('page', '1'))
+                start = (page - 1) * 10
+                rows = list(users.values('id', 'full_name', 'email', 'local', 'workplace')[start:start + 11])
+                return Response({'results': rows[:10], 'more': len(rows) > 10})
             facility = self.manager_facility('managers.view')
             group = self.manager_group()
             members = Membership.objects.filter(
@@ -305,12 +342,11 @@ class FacilityViewSet(
                     raise ValidationError({'detail': 'المنشأة معطّلة.'})
                 serializer = ManagerAssignmentSerializer(data=request.data)
                 serializer.is_valid(raise_exception=True)
-                user = User.objects.filter(
-                    email__iexact=serializer.validated_data['email'], is_active=True, deleted_at__isnull=True,
-                    is_ministry_staff=False, is_superuser=False,
-                ).first()
+                values = serializer.validated_data
+                lookup = {'pk': values['user_id']} if 'user_id' in values else {'email__iexact': values['email']}
+                user = self.manager_candidates(facility).filter(**lookup).first()
                 if user is None:
-                    raise ValidationError({'email': 'لم يُعثر على حساب منشأة نشط بهذا البريد.'})
+                    raise ValidationError({'detail': 'الحساب غير متاح للتعيين أو لديه دور المدير بالفعل.'})
                 group = self.manager_group()
                 member = Membership.objects.filter(user=user, organization=facility, deleted_at__isnull=True).first()
                 if member and not member.is_active:
@@ -1004,7 +1040,32 @@ class MinistryStatisticsView(MinistryViewMixin, viewsets.ViewSet):
     @action(detail=False, methods=['get'])
     def insights(self, request):
         from ministry.insights import dashboard_insights
-        data = dashboard_insights(statistics_organizations(request))
+        organizations = statistics_organizations(request)
+        layer = request.query_params.get('layer')
+        if layer == 'cases':
+            from ministry.insights import surveillance_data
+            data = surveillance_data(organizations, timezone.now(), regional_only=True)
+            self.audit('READ', 'ministry_dashboard_insights')
+            return Response(data)
+        data = {'regional_diseases': []} if layer == 'sites' else dashboard_insights(organizations)
+        facilities = (organizations.exclude(org_type='hq') if layer == 'sites' else
+                      organizations.filter(is_active=True).exclude(org_type__in=['hq', 'directorate', 'district']))
+        names = allowed_governorates(request.user, 'facilities.view')
+        if names is not None:
+            facilities = facilities.filter(governorate__in=names)
+        fields = ['id', 'name', 'governorate', 'org_type', 'latitude', 'longitude']
+        if layer == 'sites':
+            fields.extend(['parent_id', 'is_active'])
+        data['facilities'] = list(facilities.order_by('name', 'pk').values(*fields))
+        if layer == 'sites':
+            from core.health_districts import district_centers
+            centers = district_centers()
+            visible_ids = {row['id'] for row in data['facilities']}
+            for row in data['facilities']:
+                if row['org_type'] == 'district' and row['latitude'] is None:
+                    row['map_center'] = centers.get((row['governorate'], row['name']))
+                if row['parent_id'] not in visible_ids:
+                    row['parent_id'] = None
         self.audit('READ', 'ministry_dashboard_insights')
         return Response(data)
 
@@ -1016,21 +1077,46 @@ class MinistryStatisticsView(MinistryViewMixin, viewsets.ViewSet):
         from django.conf import settings
         from ai_assistant.model_service import active_model
         from ministry.insights import dashboard_insights
-        data = dashboard_insights(statistics_organizations(request))
-        aggregate = {
-            'period': data['scorecard']['period'],
-            'metrics': data['scorecard']['metrics'],
-            'coverage': data['scorecard']['coverage'],
-            'operations': data['operations'],
-            'surveillance_signals': [row for row in data['diseases'] if row['signal'] in ('review', 'new_activity')],
-        }
-        prompt = (
-            'لخص المؤشرات الصحية المجمعة التالية بالعربية لأغراض التخطيط الإداري. '
-            'لا تستنتج بيانات محجوبة ولا تقدم تشخيصاً أو توصيات علاجية. '
-            'ميز بين تغير التسجيل وتغير الحاجة الصحية، واقترح نقاط متابعة إدارية قابلة للتحقق. '
-            'اذكر أن إشارات الرصد تحتاج مراجعة بشرية وحدود البيانات بوضوح.\n' + json.dumps(aggregate, ensure_ascii=False)
-        )
-        payload = json.dumps({'model': active_model(), 'prompt': prompt, 'stream': False}).encode('utf-8')
+        organizations = statistics_organizations(request)
+        if request.data.get('map_only') is True:
+            from ministry.insights import surveillance_data
+            data = surveillance_data(organizations, timezone.now(), regional_only=True)
+            rows = [row for row in data['regional_diseases']
+                    if (not request.data.get('region') or row['governorate'] == request.data['region'])
+                    and (not request.data.get('code') or row['code'] == request.data['code'])
+                    and (not request.data.get('signal') or row['signal'] == request.data['signal'])
+                    and (not request.data.get('alerts') or row['signal'] in ('review', 'new_activity'))]
+            if not rows:
+                raise ValidationError({'detail': 'لا تتوفر بيانات مجمعة لهذا التحديد.'})
+            ranking_data = [dict(index=i, signal=row['signal'], current=row['current'], ratio=row['ratio'])
+                            for i, row in enumerate(rows)]
+            prompt = ('Rank records for administrative review. Prioritize review and new_activity, then relative increase. '
+                      'Return each zero-based index exactly once in order. JSON only. '
+                      + json.dumps(ranking_data))
+        else:
+            data = dashboard_insights(organizations)
+            aggregate = {
+                'period': data['scorecard']['period'],
+                'metrics': data['scorecard']['metrics'],
+                'coverage': data['scorecard']['coverage'],
+                'operations': data['operations'],
+                'regional_signals': [row for row in data['regional_diseases'] if row['signal'] in ('review', 'new_activity')],
+                'surveillance_signals': [row for row in data['diseases'] if row['signal'] in ('review', 'new_activity')],
+            }
+            prompt = (
+                'لخص المؤشرات الصحية المجمعة التالية بالعربية لأغراض التخطيط الإداري. '
+                'لا تستنتج بيانات محجوبة ولا تقدم تشخيصاً أو توصيات علاجية. '
+                'حدد المحافظات التي تستحق المراجعة حسب إشارات التسجيل الإقليمية فقط. لا تعلن تفشياً ولا تستنتج مكان العدوى من مكان التسجيل. '
+                'ميز بين تغير التسجيل وتغير الحاجة الصحية، واقترح نقاط متابعة إدارية قابلة للتحقق. '
+                'اذكر أن إشارات الرصد تحتاج مراجعة بشرية وحدود البيانات بوضوح.\n' + json.dumps(aggregate, ensure_ascii=False)
+            )
+        options = {'model': active_model(), 'prompt': prompt, 'stream': False}
+        if request.data.get('map_only') is True:
+            options['format'] = {'type': 'object', 'required': ['order'], 'properties': {
+                'order': {'type': 'array', 'items': {'type': 'integer'}, 'minItems': len(rows), 'maxItems': len(rows)}}}
+            options['keep_alive'] = 0
+            options['options'] = {'num_thread': 2, 'temperature': 0, 'num_predict': 32 + 6 * len(rows)}
+        payload = json.dumps(options).encode('utf-8')
         req = Request(settings.OLLAMA_URL, data=payload, headers={'Content-Type': 'application/json'}, method='POST')
         try:
             with urlopen(req, timeout=settings.OLLAMA_TIMEOUT_SECONDS) as response:
@@ -1042,6 +1128,9 @@ class MinistryStatisticsView(MinistryViewMixin, viewsets.ViewSet):
                 raise ValueError('Empty response')
         except (URLError, OSError, TimeoutError, ValueError, UnicodeDecodeError):
             return Response({'detail': 'خدمة التحليل غير متاحة حالياً.'}, status=503)
+        if request.data.get('map_only') is True:
+            from ministry.insights import map_summary
+            summary = map_summary(rows, summary)
         self.audit('AI_SUMMARY', 'ministry_aggregated_statistics')
         return Response({'summary': summary.strip(), 'disclaimer': 'ملخص إداري آلي يحتاج مراجعة بشرية.'})
 

@@ -58,6 +58,7 @@ SYSTEM_PERMISSION_CODES = (
     'audit.view',
     'ai_assistant.summarize',
     'ministry.view',
+    'statistics.view',
 )
 
 PERMISSION_REQUIRES = {
@@ -174,7 +175,7 @@ PERMISSION_GROUP_PRESETS = {
     ),
     'ministry_admin': (
         'مدير بوابة الوزارة',
-        frozenset({'ministry.view', 'patients.view', 'patients.create', 'patients.manage', 'organizations.manage', 'facility_types.view', 'facility_types.create', 'facility_types.update', 'facility_types.delete', 'departments.manage', 'memberships.manage', 'permissions.manage', 'licenses.manage', 'audit.view'}),
+        frozenset({'ministry.view', 'statistics.view', 'patients.view', 'patients.create', 'patients.manage', 'organizations.manage', 'facility_types.view', 'facility_types.create', 'facility_types.update', 'facility_types.delete', 'departments.manage', 'memberships.manage', 'permissions.manage', 'licenses.manage', 'audit.view'}),
     ),
     'ministry_registry_clerk': (
         'موظف الهوية الوطنية',
@@ -186,7 +187,7 @@ PERMISSION_GROUP_PRESETS = {
     ),
     'ministry_analytics': (
         'محلل إحصائيات الوزارة',
-        frozenset({'ministry.view', 'audit.view'}),
+        frozenset({'ministry.view', 'statistics.view', 'audit.view'}),
     ),
 }
 

@@ -484,3 +484,24 @@ def test_ministry_jwt_claim_does_not_override_user_record(ministry_world):
     )
     response = client.get('/api/patients/master-patients/')
     assert response.status_code == 403
+
+
+def test_manager_picker(ministry_world):
+    from accounts.permission_presets import seed_permission_groups
+    seed_permission_groups()
+    parent, child, ministry, employee, suffix = ministry_world
+    client = api_for(ministry)
+    url = f'/api/ministry/facilities/{child.pk}/managers/'
+    params = {'candidates': '1', 'search': employee.email}
+    result = client.get(url, params)
+    assert result.status_code == 200, result.data
+    assert result.data['results'][0]['id'] == employee.pk
+    assert not result.data['results'][0]['local']
+    assert client.post(url, {'user_id': ministry.pk}, format='json').status_code == 400
+    result = client.post(url, {'user_id': employee.pk}, format='json')
+    assert result.status_code == 200, result.data
+    assert not client.get(url, params).data['results']
+    assert client.delete(url, {'membership_id': result.data['membership_id']}, format='json').status_code == 204
+    assert client.get(url, params).data['results'][0]['local']
+    MinistryGovernorateScope.objects.filter(user=ministry).update(permissions={'managers.view': True})
+    assert client.get(url, params).status_code == 404

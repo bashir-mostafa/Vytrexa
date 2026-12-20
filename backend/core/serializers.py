@@ -42,7 +42,7 @@ class OrganizationWriteSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Organization
-        fields = ['id', 'name', 'governorate', 'org_type', 'parent_id', 'enabled_modules', 'is_active']
+        fields = ['id', 'name', 'governorate', 'latitude', 'longitude', 'org_type', 'parent_id', 'enabled_modules', 'is_active']
         read_only_fields = ['id']
 
     def validate_enabled_modules(self, value):
@@ -58,6 +58,14 @@ class OrganizationWriteSerializer(serializers.ModelSerializer):
         return value
 
     def validate(self, attrs):
+        lat = attrs.get('latitude', getattr(self.instance, 'latitude', None))
+        lon = attrs.get('longitude', getattr(self.instance, 'longitude', None))
+        if (lat is None) != (lon is None):
+            raise serializers.ValidationError('أدخل خط الطول ودائرة العرض معًا.')
+        if lat is not None and not (32 <= lat <= 37.5 and 35.5 <= lon <= 42.5):
+            raise serializers.ValidationError('الإحداثيات خارج نطاق الخريطة.')
+        if self.instance and self.partial and set(attrs) in ({'latitude'}, {'longitude'}, {'latitude', 'longitude'}):
+            return attrs
         org_type = attrs.get('org_type', getattr(self.instance, 'org_type', None))
         modules = attrs.get('enabled_modules', getattr(self.instance, 'enabled_modules', {}) or {})
         facility_type = FacilityType.objects.filter(code=org_type).first()

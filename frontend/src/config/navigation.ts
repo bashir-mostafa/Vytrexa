@@ -9,7 +9,6 @@ import {
   Landmark,
   Layers3,
   Map,
-  Network,
   Pill,
   ShieldCheck,
   UsersRound,
@@ -35,9 +34,9 @@ export interface NavigationGroup {
 }
 
 const groupDefinitions = [
-  { id: 'ministry-overview', title: 'المتابعة الوطنية', ids: ['ministry-dashboard', 'ministry-registry'] },
-  { id: 'ministry-geography', title: 'الهيكل الإداري', ids: ['ministry-governorates', 'ministry-administrative-units'] },
-  { id: 'ministry-facility-management', title: 'إدارة المنشآت', ids: ['ministry-facilities', 'ministry-facility-types', 'ministry-departments'] },
+  { id: 'ministry-overview', title: 'المتابعة الوطنية', ids: ['ministry-dashboard', 'ministry-statistics', 'ministry-registry'] },
+  { id: 'ministry-geography', title: 'الهيكل الإداري', ids: ['ministry-governorates', 'ministry-departments'] },
+  { id: 'ministry-facility-management', title: 'إدارة المنشآت', ids: ['ministry-facilities', 'ministry-facility-types'] },
   { id: 'ministry-workforce', title: 'الكوادر والتراخيص', ids: ['ministry-professionals', 'ministry-licenses'] },
   { id: 'ministry-access', title: 'إدارة الحسابات', ids: ['ministry-accounts', 'ministry-permission-groups', 'ministry-scopes'] },
   { id: 'ministry-compliance', title: 'الرقابة والتدقيق', ids: ['ministry-audit'] },
@@ -80,7 +79,6 @@ export const navigationItems: NavigationItem[] = [
   { id: 'reception', title: 'الاستقبال وقائمة الانتظار', path: '/reception', description: 'حجز المواعيد وتسجيل الوصول ومتابعة الخدمة.', icon: CalendarDays, requiredPermissions: ['operations.appointments.view'], moduleKeys: ['operations'] },
   { id: 'facility-privacy', title: 'خصوصية المنشأة والموافقات', path: '/facility-privacy', description: 'متابعة طلبات الوصول والموافقات والطوارئ ضمن المنشأة.', icon: ShieldCheck, requiredPermissions: ['patients.access_requests.view', 'patients.consents.view', 'patients.emergency_access.view', 'audit.view'], moduleKeys: ['patients'] },
   { id: 'ministry-scopes', title: 'نطاقات صلاحيات المحافظات', path: '/ministry-scopes', description: 'توزيع صلاحيات الموظفين حسب المحافظة.', icon: ShieldCheck, requiredPermissions: [], ministryOnly: true },
-  { id: 'ministry-administrative-units', title: 'المديريات والمناطق الصحية', path: '/ministry-administrative-units', description: 'إدارة الهيكل الإداري للمحافظات.', icon: Network, requiredPermissions: ['ministry.view'], ministryOnly: true },
   { id: 'ministry-governorates', title: 'إدارة المحافظات', path: '/ministry-governorates', description: 'إدارة سجل المحافظات.', icon: Map, requiredPermissions: ['ministry.view'], ministryOnly: true },
   { id: 'reports', title: 'التقارير والإحصائيات', path: '/reports', description: 'تقارير تشغيلية مجمعة مع إمكانية التصدير.', icon: FileBarChart, requiredPermissions: ['operations.appointments.view'], moduleKeys: ['operations'] },
   {
@@ -110,11 +108,14 @@ export const navigationItems: NavigationItem[] = [
     requiredPermissions: ['statistics.view'],
     ministryOnly: true,
   },
+  { id: 'ministry-statistics', title: 'الإحصائيات', path: '/ministry-statistics',
+    description: 'إحصائيات وطنية مجمّعة حسب المحافظة والمنطقة الصحية.', icon: BarChart3,
+    requiredPermissions: ['statistics.view'], ministryOnly: true },
   {
     id: 'ministry-facilities',
     title: 'إدارة المنشآت الصحية',
     path: '/ministry-facilities',
-    description: 'إضافة المنشآت وتعديلها وإدارة فروعها.',
+    description: 'إدارة المديريات والمناطق الصحية والمنشآت وفروعها.',
     icon: Building2,
     requiredPermissions: ['facilities.view', 'facilities.create', 'facilities.update'],
     ministryOnly: true,
@@ -262,7 +263,7 @@ export function isNavigationItemAvailable(
       if (item.id === 'ministry-accounts') return auth.permissions['users.view'] === true
       if (item.id === 'ministry-departments') return auth.permissions['facilities.view'] === true
       if (item.id === 'ministry-facility-types') return auth.permissions['facility_types.view'] === true
-      if (item.id === 'ministry-governorates' || item.id === 'ministry-administrative-units') return auth.permissions['ministry.view'] === true
+      if (item.id === 'ministry-governorates') return auth.permissions['ministry.view'] === true
       if (item.id === 'ministry-professionals') return auth.permissions['professionals.view'] === true
       if (item.id === 'ministry-licenses') return auth.permissions['licenses.view'] === true || auth.permissions['licenses.create'] === true
       if (item.id === 'ministry-registry') return auth.permissions['registry.view'] === true || auth.permissions['registry.create'] === true

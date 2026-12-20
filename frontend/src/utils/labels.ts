@@ -125,6 +125,7 @@ export const permissionLabels: Record<string, string> = {
   'sessions.view': 'عرض الجلسات',
   'audit.view': 'عرض سجلات التدقيق',
   'ministry.view': 'عرض حوكمة الوزارة',
+  'statistics.view': 'عرض الإحصائيات الوطنية',
   'ai_models.view': 'عرض نماذج الذكاء الاصطناعي',
   'ai_models.select': 'تغيير النموذج الفعّال',
   'ai_models.manage': 'تنزيل النماذج وحذفها',
@@ -184,6 +185,7 @@ export const systemPermissionCodes = [
   'sessions.view',
   'audit.view',
   'ai_assistant.summarize',
+  'statistics.view',
 ] as const
 
 export const auditResourceLabels: Record<string, string> = {

@@ -1,3 +1,4 @@
+import { FacilityLocationPicker } from './FacilityLocationPicker'
 import { LoadingState } from '../../components/OperationalUI'
 import { SearchInput } from '../../components/forms/SearchInput'
 import { useFacilities } from './useFacilities'
@@ -27,6 +28,8 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 
 interface FacilityForm {
+  latitude: string
+  longitude: string
   name: string
   governorate: string
   org_type: string
@@ -46,6 +49,7 @@ const facilityModules = [
 ]
 const blankFacilityForm = (): FacilityForm => ({
   name: '',
+  latitude: '', longitude: '',
   governorate: '',
   org_type: 'hospital',
   parent_id: '',
@@ -163,6 +167,8 @@ export function MinistryGovernancePage() {
     setEditingFacility(facility)
     setFacilityForm({
       name: facility.name,
+      latitude: facility.latitude?.toString() ?? '',
+      longitude: facility.longitude?.toString() ?? '',
       governorate: facility.governorate ?? '',
       org_type: facility.org_type,
       parent_id: facility.parent_id ? String(facility.parent_id) : '',
@@ -196,6 +202,8 @@ export function MinistryGovernancePage() {
     setSuccess('')
     const payload = {
       name: trimmedName,
+      latitude: facilityForm.latitude ? Number(facilityForm.latitude) : null,
+      longitude: facilityForm.longitude ? Number(facilityForm.longitude) : null,
       governorate: inheritedGovernorate || facilityForm.governorate,
       org_type: facilityForm.org_type,
       parent_id: facilityForm.parent_id ? Number(facilityForm.parent_id) : null,
@@ -204,7 +212,13 @@ export function MinistryGovernancePage() {
     }
     try {
       if (editingFacility) {
-        await apiClient.patch(`/api/ministry/facilities/${editingFacility.id}/`, payload)
+        const locationOnly = payload.name === editingFacility.name &&
+          payload.governorate === (editingFacility.governorate ?? '') &&
+          payload.org_type === editingFacility.org_type && payload.parent_id === editingFacility.parent_id &&
+          payload.is_active === (editingFacility.status === 'active') &&
+          JSON.stringify(payload.enabled_modules) === JSON.stringify(editingFacility.enabled_modules)
+        await apiClient.patch(`/api/ministry/facilities/${editingFacility.id}/`, locationOnly
+          ? { latitude: payload.latitude, longitude: payload.longitude } : payload)
       } else {
         await apiClient.post('/api/ministry/facilities/', payload)
       }
@@ -224,9 +238,11 @@ export function MinistryGovernancePage() {
       <PageHeader
         eyebrow="إدارة المنشآت"
         title="إدارة المنشآت الصحية"
-        description="أدر المنشآت وفروعها ووحداتها ضمن نطاق صلاحياتك."
+        description="أدر المديريات والمناطق الصحية والمنشآت التابعة لها ضمن نطاق صلاحياتك."
         action={
-          hasPermission('facilities.create') && (
+          (selectedParent?.governorate
+            ? hasGovernoratePermission('facilities.create', selectedParent.governorate)
+            : hasPermission('facilities.create')) && (
             <button
               type="button"
               onClick={() => startCreateFacility(parentId ?? undefined)}
@@ -350,6 +366,9 @@ export function MinistryGovernancePage() {
                 )}
               </label>
             </div>
+            <FacilityLocationPicker latitude={facilityForm.latitude} longitude={facilityForm.longitude}
+              governorate={inheritedGovernorate || facilityForm.governorate}
+              onChange={position => setFacilityForm(current => ({...current, ...position}))} />
             <fieldset>
               <legend className="mb-2 text-sm font-semibold text-slate-700">الوحدات المفعّلة</legend>
               <div className="grid gap-2 sm:grid-cols-2">

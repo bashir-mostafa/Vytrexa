@@ -63,7 +63,7 @@ export function MinistryDepartmentsPage() {
   const sorted = sortTableRows(matches, sort, (row) => [row.name])
   const { pageSize, changePageSize } = useTablePageSize(() => setPage(1))
   return <div dir="rtl" className="space-y-5">
-    <PageHeader eyebrow="إدارة المنشآت" title="الأقسام الرئيسية" description="سجل أسماء الأقسام المتاحة للاختيار من داخل صفحة كل منشأة."
+    <PageHeader eyebrow="الهيكل الإداري" title="الأقسام الرئيسية" description="سجل أسماء الأقسام المتاحة للاختيار من داخل صفحة كل منشأة."
       action={catalog?.can_create && <PrimaryButton onClick={() => showForm()}><Plus size={16} />إضافة اسم قسم</PrimaryButton>} />
     {error && !open && !lifecycle && <ErrorAlert>{error}</ErrorAlert>}
     {success && <SuccessAlert>{success}</SuccessAlert>}

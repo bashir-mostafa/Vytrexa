@@ -32,7 +32,7 @@ const labels: Record<string, string> = {
   'facilities.create': 'إضافة منشآت',
   'facilities.update': 'تعديل المنشآت',
   'facilities.delete': 'حذف المنشآت',
-  'statistics.view': 'عرض الإحصاءات',
+  'statistics.view': 'عرض الإحصائيات الوطنية',
   'managers.view': 'عرض مديري المنشآت',
   'managers.assign': 'تعيين مدير منشأة',
   'managers.revoke': 'سحب دور مدير المنشأة',
@@ -50,7 +50,7 @@ const labels: Record<string, string> = {
 }
 const permissionGroups: { title: string; icon: LucideIcon; keys: string[] }[] = [
   { title: 'الحسابات', icon: UsersRound, keys: ['users.view', 'users.manage', 'users.password.reset'] },
-  { title: 'المنشآت', icon: Building2, keys: ['facilities.view', 'facilities.create', 'facilities.update', 'facilities.delete'] },
+  { title: 'المنشآت والمديريات والمناطق الصحية', icon: Building2, keys: ['facilities.view', 'facilities.create', 'facilities.update', 'facilities.delete'] },
   { title: 'مديرو المنشآت', icon: UsersRound, keys: ['managers.view', 'managers.assign', 'managers.revoke'] },
   { title: 'الإحصاءات', icon: BarChart3, keys: ['statistics.view'] },
   { title: 'الكوادر والتراخيص', icon: UsersRound, keys: ['professionals.view', 'licenses.view', 'licenses.create', 'licenses.update', 'licenses.verify', 'licenses.suspend', 'licenses.revoke'] },
@@ -79,6 +79,11 @@ function PermissionPicker({ permissions, onChange }: { permissions: Record<strin
         return <button key={key} type="button" role="switch" aria-checked={active}
   onClick={() => {
     const next = { ...permissions, [key]: !active }
+    if (!active && ['facilities.update', 'facilities.delete'].includes(key)) next['facilities.view'] = true
+    if (active && key === 'facilities.view') {
+      next['facilities.update'] = false
+      next['facilities.delete'] = false
+    }
     if (!active && key === 'users.password.reset') next['users.manage'] = next['users.view'] = true
     if (!active && key === 'users.manage') next['users.view'] = true
     if (active && key === 'users.view') { next['users.manage'] = false; next['users.password.reset'] = false }
@@ -90,7 +95,7 @@ function PermissionPicker({ permissions, onChange }: { permissions: Record<strin
         </button>
       })}</div>
     </section>)}
-    <p className="text-xs text-slate-500">للوصول إلى إدارة المديرين من تفاصيل المنشأة، فعّل «عرض المنشآت» أيضًا.</p>
+    <p className="text-xs text-slate-500">تشمل صلاحيات المنشآت المديريات والمناطق الصحية داخل المحافظة. يتطلب التعديل والحذف عرض المنشآت.</p>
   </fieldset>
 }
 

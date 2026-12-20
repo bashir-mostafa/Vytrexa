@@ -57,42 +57,6 @@ def dashboard_insights(organizations):
     occupancy = None if occupied['suppressed'] or not bed_counts['total'] else round(
         bed_counts['occupied'] / bed_counts['total'] * 100, 1)
 
-    # Primary diagnoses in selected infectious disease categories, by recording time.
-    # Each patient contributes at most once to each category in each seven-day window.
-    primary_diagnoses = scoped(Diagnosis).filter(
-        deleted_at__isnull=True, diagnosis_type='primary',
-        created_at__gte=week_start - timedelta(days=28), created_at__lt=now,
-    )
-    reporting_windows = {
-        f'week_{index}': Count('pk', filter=Q(
-            created_at__gte=week_start - timedelta(days=7 * (index + 1)),
-            created_at__lt=week_start - timedelta(days=7 * index),
-        )) for index in range(4)
-    }
-    has_prior_recording = all(primary_diagnoses.aggregate(**reporting_windows).values())
-    diagnoses = primary_diagnoses.annotate(code=Substr(Upper('icd10_code'), 1, 3)).filter(
-        code__regex=r'^([AB][0-9][0-9]|U07|J09|J10|J11)$',
-    )
-    windows = {'current': Count('patient_id', distinct=True, filter=Q(created_at__gte=week_start))}
-    for index in range(4):
-        end = week_start - timedelta(days=7 * index)
-        windows[f'week_{index}'] = Count('patient_id', distinct=True, filter=Q(
-            created_at__gte=end - timedelta(days=7), created_at__lt=end))
-    disease_rows = diagnoses.order_by().values('code').annotate(**windows).filter(current__gte=MIN_GROUP)
-    diseases = []
-    for row in disease_rows:
-        history = [row[f'week_{index}'] for index in range(4)]
-        baseline = sum(history) / 4 if all(value >= MIN_GROUP for value in history) else None
-        ratio = row['current'] / baseline if baseline else None
-        signal = 'insufficient_data' if baseline is None else (
-            'review' if row['current'] >= 10 and ratio >= 2 else 'no_signal')
-        if has_prior_recording and not any(history) and row['current'] >= 10:
-            signal = 'new_activity'
-        diseases.append({'code': row['code'], 'current': row['current'],
-                         'baseline_weekly': round(baseline, 1) if baseline is not None else None,
-                         'ratio': round(ratio, 2) if ratio is not None else None, 'signal': signal})
-    diseases.sort(key=lambda row: (row['signal'] not in ['review', 'new_activity'], -row['current'], row['code']))
-
     return {
         'scorecard': management_scorecard(organizations, now),
         'as_of': now,
@@ -108,5 +72,83 @@ def dashboard_insights(organizations):
             'total_beds': bed_counts['total'], 'occupied_beds': occupied,
             'maintenance_beds': bed_counts['maintenance'], 'occupancy_rate': occupancy,
         },
-        'diseases': diseases,
+        **surveillance_data(organizations, now),
     }
+
+
+def surveillance_data(organizations, now, *, regional_only=False):
+    week_start = now - timedelta(days=7)
+    # Primary diagnoses in selected infectious disease categories, by recording time.
+    # Each patient contributes at most once to each category in each seven-day window.
+    primary_diagnoses = Diagnosis.all_objects.filter(organization_id__in=organizations.values("pk"),
+        deleted_at__isnull=True, diagnosis_type='primary',
+        created_at__gte=week_start - timedelta(days=28), created_at__lt=now,
+    )
+    reporting_windows = {
+        f'week_{index}': Count('pk', filter=Q(
+            created_at__gte=week_start - timedelta(days=7 * (index + 1)),
+            created_at__lt=week_start - timedelta(days=7 * index),
+        )) for index in range(4)
+    }
+    diagnoses = primary_diagnoses.annotate(code=Substr(Upper('icd10_code'), 1, 3)).filter(
+        code__regex=r'^([AB][0-9][0-9]|U07|J09|J10|J11)$',
+    )
+    windows = {'current': Count('patient_id', distinct=True, filter=Q(created_at__gte=week_start))}
+    for index in range(4):
+        end = week_start - timedelta(days=7 * index)
+        windows[f'week_{index}'] = Count('patient_id', distinct=True, filter=Q(
+            created_at__gte=end - timedelta(days=7), created_at__lt=end))
+    regional_reporting = primary_diagnoses.order_by().values('organization__governorate').annotate(**reporting_windows)
+    reporting = {r['organization__governorate'] for r in regional_reporting if all(r[key] for key in reporting_windows)}
+    regional = diagnoses.exclude(organization__governorate='').order_by().values(
+        'organization__governorate', 'code').annotate(**windows).filter(current__gte=MIN_GROUP)
+    data = {'regional_diseases': surveillance_rows(regional, reporting)}
+    if regional_only:
+        return data
+    has_prior_recording = all(primary_diagnoses.aggregate(**reporting_windows).values())
+    disease_rows = diagnoses.order_by().values('code').annotate(**windows).filter(current__gte=MIN_GROUP)
+    diseases = surveillance_rows(disease_rows, {None} if has_prior_recording else set())
+    diseases.sort(key=lambda row: (row['signal'] not in ['review', 'new_activity'], -row['current'], row['code']))
+
+    data['diseases'] = diseases
+    return data
+
+
+def surveillance_rows(disease_rows, reporting):
+    diseases = []
+    for row in disease_rows:
+        history = [row[f'week_{index}'] for index in range(4)]
+        baseline = sum(history) / 4 if all(value >= MIN_GROUP for value in history) else None
+        ratio = row['current'] / baseline if baseline else None
+        signal = 'insufficient_data' if baseline is None else (
+            'review' if row['current'] >= 10 and ratio >= 2 else 'no_signal')
+        if row.get("organization__governorate") in reporting and not any(history) and row['current'] >= 10:
+            signal = 'new_activity'
+        diseases.append({'governorate': row.get('organization__governorate'), 'code': row['code'], 'current': row['current'],
+                         'baseline_weekly': round(baseline, 1) if baseline is not None else None,
+                         'ratio': round(ratio, 2) if ratio is not None else None, 'signal': signal})
+    return diseases
+
+
+def map_summary(rows, response):
+    import json
+    labels = {'review': 'ارتفاع للمراجعة', 'new_activity': 'تسجيل حديث للمراجعة',
+              'no_signal': 'لا توجد إشارة ارتفاع', 'insufficient_data': 'بيانات المقارنة غير كافية'}
+    try:
+        order = json.loads(response)['order']
+        if not isinstance(order, list) or not all(type(i) is int for i in order) or sorted(order) != list(range(len(rows))):
+            order = None
+    except (ValueError, KeyError, TypeError):
+        order = None
+    indices = order if order is not None else sorted(range(len(rows)), key=lambda i: -rows[i]['current'])
+    indices.sort(key=lambda i: rows[i]['signal'] not in ('review', 'new_activity'))
+    lines = ['ترتيب مقترح بمساعدة النموذج مع تقديم إشارات المراجعة.' if order is not None
+             else 'تعذّر اعتماد ترتيب النموذج. عُرضت النتائج حسب الإشارات والأعداد المسجلة.']
+    for i in indices:
+        row = rows[i]
+        baseline = row['baseline_weekly']
+        comparison = f'متوسط الأسابيع الأربعة السابقة {baseline:g}' if baseline is not None else 'لا يتوفر متوسط قابل للعرض'
+        lines.append(f"• {row['governorate']} ({row['code']}) — {labels[row['signal']]}، "
+                     f"عدد المرضى المسجلين خلال ٧ أيام {row['current']}، {comparison}.")
+    lines.append('تحتاج الإشارات مراجعة بشرية لجودة التسجيل ولا تثبت تفشّيًا.')
+    return '\n'.join(lines)

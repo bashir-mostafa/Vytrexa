@@ -76,6 +76,9 @@ const NationalDashboardPage = lazy(() =>
     default: NationalDashboardPage,
   })),
 )
+const NationalStatisticsPage = lazy(() =>
+  import('./pages/ministry/NationalStatisticsPage').then(({ NationalStatisticsPage }) => ({ default: NationalStatisticsPage })),
+)
 const AIModelsPage = lazy(() =>
   import('./pages/ministry/AIModelsPage').then(({ AIModelsPage }) => ({ default: AIModelsPage })),
 )
@@ -87,11 +90,6 @@ const MinistryFacilityTypesPage = lazy(() =>
 const MinistryGovernoratesPage = lazy(() =>
   import('./pages/ministry/MinistryGovernoratesPage').then(({ MinistryGovernoratesPage }) => ({
     default: MinistryGovernoratesPage,
-  })),
-)
-const MinistryAdministrativeUnitsPage = lazy(() =>
-  import('./pages/ministry/MinistryAdministrativeUnitsPage').then(({ MinistryAdministrativeUnitsPage }) => ({
-    default: MinistryAdministrativeUnitsPage,
   })),
 )
 const MinistryScopePage = lazy(() =>
@@ -418,14 +416,7 @@ export default function App() {
                 </PermissionGuard>
               }
             />
-            <Route
-              path="/ministry-administrative-units"
-              element={
-                <PermissionGuard requiredPermissions={['ministry.view']}>
-                  <MinistryAdministrativeUnitsPage />
-                </PermissionGuard>
-              }
-            />
+            <Route path="/ministry-administrative-units" element={<Navigate to="/ministry-facilities" replace />} />
             <Route path="/ministry-scopes" element={<MinistryScopePage />} />
             <Route
               path="/ministry-dashboard"
@@ -435,6 +426,9 @@ export default function App() {
                 </PermissionGuard>
               }
             />
+            <Route path="/ministry-statistics" element={
+              <PermissionGuard requiredPermissions={['statistics.view']}><NationalStatisticsPage /></PermissionGuard>
+            } />
             <Route
               path="/ministry-ai-models"
               element={

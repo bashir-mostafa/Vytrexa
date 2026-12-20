@@ -28,6 +28,8 @@ interface FacilityMembership {
 export interface FacilityNode {
   id: number
   name: string
+  latitude?: number | null
+  longitude?: number | null
   governorate?: string
   org_type: string
   parent_id: number | null

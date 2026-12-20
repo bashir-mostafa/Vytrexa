@@ -19,6 +19,8 @@ class Organization(models.Model):
     Represents a tenant organization (e.g., hospital, clinic, lab, pharmacy, HQ).
     """
     name = models.CharField(max_length=255)
+    latitude = models.FloatField(null=True, blank=True)
+    longitude = models.FloatField(null=True, blank=True)
     governorate = models.CharField(max_length=100, blank=True, default='', db_default='')
     org_type = models.CharField(max_length=50)
     parent = models.ForeignKey(

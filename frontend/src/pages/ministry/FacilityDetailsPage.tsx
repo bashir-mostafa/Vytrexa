@@ -138,7 +138,7 @@ export function FacilityDetailsPage() {
           </Panel>
         </>}
         {section === 'staff' && <>
-          <FacilityManagersPanel facilityId={facility.id} governorate={facility.governorate} />
+          <FacilityManagersPanel key={facility.id} facilityName={facility.name} active={facility.status === 'active'} facilityId={facility.id} governorate={facility.governorate} />
           {facility.can_view_members ? <Panel title="الموظفون والصلاحيات" description="العضويات المسجلة في هذه المنشأة.">
             {facility.memberships.length ? <div className="overflow-x-auto rounded-xl border border-slate-200">
               <DataTable className="min-w-[440px] text-sm" sortableColumns={[0, 1]}>

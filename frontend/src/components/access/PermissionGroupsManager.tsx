@@ -52,6 +52,7 @@ const categories: Record<string, string> = {
   licenses: 'التراخيص',
   sessions: 'الجلسات',
   audit: 'التدقيق',
+  statistics: 'الإحصائيات الوطنية',
   ministry: 'الوزارة',
   ai_assistant: 'الذكاء الاصطناعي',
   ai_models: 'إدارة نماذج الذكاء الاصطناعي',
@@ -107,13 +108,10 @@ export function PermissionGroupsManager({ mode }: { mode: 'ministry' | 'facility
 
   const loadGroups = useCallback(async () => {
     setLoading(true)
+    setError('')
     try {
       const response = await apiClient.get<PermissionGroup[]>('/api/auth/permission-groups/')
       setGroups(response.data)
-      if (is_superuser) {
-        const access = await apiClient.get<{ users: ModelUser[] }>('/api/ai/models/access/')
-        setUsers(access.data.users)
-      }
     } catch (err) {
       setError(getApiErrorMessage(err))
     } finally {
@@ -121,9 +119,20 @@ export function PermissionGroupsManager({ mode }: { mode: 'ministry' | 'facility
     }
   }, [is_superuser])
 
+  const loadModelUsers = useCallback(async () => {
+    if (!is_superuser) return
+    try {
+      const access = await apiClient.get<{ users: ModelUser[] }>('/api/ai/models/access/')
+      setUsers(access.data.users)
+    } catch (err) {
+      setError(getApiErrorMessage(err))
+    }
+  }, [is_superuser])
+
   useEffect(() => {
-    loadGroups()
-  }, [loadGroups])
+    void loadGroups()
+    void loadModelUsers()
+  }, [loadGroups, loadModelUsers])
 
   const rows: PermissionGroup[] = [
     ...groups,
@@ -184,6 +193,7 @@ export function PermissionGroupsManager({ mode }: { mode: 'ministry' | 'facility
       setSuccess('تم حفظ الصلاحيات.')
       setIsModalOpen(false)
       await loadGroups()
+      void loadModelUsers()
     } catch (err) {
       setError(getApiErrorMessage(err))
     } finally {

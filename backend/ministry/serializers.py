@@ -93,7 +93,7 @@ class OrganizationSummarySerializer(serializers.ModelSerializer):
             'parent_name',
             'parent_type',
             'status',
-            'enabled_modules',
+            'enabled_modules', 'latitude', 'longitude',
             'departments',
             'memberships',
         ]
