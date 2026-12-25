@@ -2,6 +2,7 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
 from ministry.views import (
+    MedicalSpecialtyViewSet,
     MinistryDepartmentDetailView,
     GovernorateScopeViewSet,
     ScopeOptionsViewSet,
@@ -18,6 +19,7 @@ from ministry.views import (
 )
 
 router = DefaultRouter()
+router.register(r'medical-specialties', MedicalSpecialtyViewSet, basename='medical-specialty')
 router.register(r'governorate-scopes', GovernorateScopeViewSet, basename='governorate-scope')
 router.register(r'governorate-scope-options', ScopeOptionsViewSet, basename='governorate-scope-options')
 router.register(r'governorates', GovernorateViewSet, basename='ministry-governorate')

@@ -87,6 +87,7 @@ def me_view(request):
             'request': request,
             'active_organization_id': tenant_id,
             'is_ministry_staff': get_is_ministry_staff(),
+            'facility_workspace': bool(request.auth and request.auth.get('workspace') == 'facility'),
         },
     )
     return Response(serializer.data)
@@ -126,15 +127,18 @@ def switch_org_view(request):
     
     new_org_id = serializer.validated_data['organization_id']
     user = request.user
-    is_ministry_or_super = user.is_superuser or getattr(user, 'is_ministry_staff', False)
+    is_ministry_or_super = user.is_superuser or getattr(user, 'is_ministry_staff', False) or getattr(user, '_ministry_role', False)
     if new_org_id is None:
         if not is_ministry_or_super:
             return Response({'error': 'A ministry or superuser account is required for national context.'}, status=status.HTTP_403_FORBIDDEN)
         set_current_tenant_id(None)
         refresh = RefreshToken.for_user(user)
         add_auth_context_claims(refresh, user, None, organization_id=None)
+        refresh['org_id'] = None
+        refresh['membership_id'] = None
+        refresh['workspace'] = 'ministry'
         access = refresh.access_token
-        return Response({'access': str(access), 'refresh': str(refresh), 'active_organization': None})
+        return Response({'access': str(access), 'refresh': str(refresh), 'active_organization': None, 'workspace': 'ministry'})
     set_current_tenant_id(new_org_id)
 
     organization = Organization.objects.filter(
@@ -147,7 +151,7 @@ def switch_org_view(request):
             {'error': 'Organization not found or inactive'},
             status=status.HTTP_400_BAD_REQUEST
         )
-    if user.is_ministry_staff and not user.is_superuser:
+    if (user.is_ministry_staff or getattr(user, '_ministry_role', False)) and not user.is_superuser and not request.data.get('facility_workspace'):
         from accounts.governorate_access import allowed_governorates
         allowed = allowed_governorates(user, 'facilities.view')
         if organization.governorate not in allowed:
@@ -160,6 +164,10 @@ def switch_org_view(request):
         is_active=True,
         deleted_at__isnull=True,
     ).select_related('organization').first()
+    if is_ministry_or_super and not user.is_superuser and not membership:
+        raise PermissionDenied('لا توجد عضوية نشطة في المنشأة المحددة.')
+    if request.data.get('facility_workspace') and is_ministry_or_super and not membership:
+        raise PermissionDenied('لا توجد عضوية نشطة في المنشأة المحددة.')
     
     if not membership and not is_ministry_or_super:
         return Response(
@@ -189,6 +197,8 @@ def switch_org_view(request):
         membership,
         organization_id=new_org_id,
     )
+    if is_ministry_or_super and membership and not user.is_superuser:
+        refresh['workspace'] = 'facility'
     access = refresh.access_token
 
     with transaction.atomic():
@@ -209,6 +219,7 @@ def switch_org_view(request):
     return Response({
         'access': str(access),
         'refresh': str(refresh),
+        'workspace': 'facility' if membership and not user.is_superuser else 'ministry' if is_ministry_or_super else 'facility',
         'active_organization': {
             'id': new_org_id,
             'name': organization.name

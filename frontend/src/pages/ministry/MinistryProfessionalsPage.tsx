@@ -5,8 +5,6 @@ import { DataTable, type TableSort } from '../../components/tables/DataTable'
 import { TablePagination, useTablePageSize } from '../../components/tables/TablePagination'
 import { ModernSelect } from '../../components/forms/ModernSelect'
 import { EmptyState, ErrorAlert, PageHeader, Panel, StatusBadge } from '../../components/OperationalUI'
-import { UserOnboardingModal } from '../../components/access/UserOnboardingModal'
-import { useAuth } from '../../context/AuthContext'
 
 type Professional = {
   id: number
@@ -31,15 +29,12 @@ const fields = [
 ]
 
 export function MinistryProfessionalsPage() {
-  const auth = useAuth()
   const [query, setQuery] = useState('')
   const [governorate, setGovernorate] = useState('')
   const [kind, setKind] = useState('')
   const [page, setPage] = useState(1)
   const { pageSize, changePageSize } = useTablePageSize(() => setPage(1))
   const [sort, setSort] = useState<TableSort>({ column: 0, direction: 'asc' })
-  const [addOpen, setAddOpen] = useState(false)
-  const [refresh, setRefresh] = useState(0)
   const { data, governorates, error, loading } = useWorkforceList<Professional>({
     resource: 'professionals',
     filter: kind,
@@ -49,7 +44,7 @@ export function MinistryProfessionalsPage() {
     query,
     governorate,
     sort,
-    refresh,
+    refresh: 0,
   })
   const input = 'mt-1 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-normal'
   return (
@@ -58,26 +53,6 @@ export function MinistryProfessionalsPage() {
         eyebrow="بوابة الوزارة"
         title="دليل الكوادر الصحية"
         description="الكوادر والمنشآت والتراخيص ضمن نطاق صلاحياتك."
-        action={
-          auth.is_superuser && (
-            <button
-              type="button"
-              onClick={() => setAddOpen(true)}
-              className="rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white"
-            >
-              إضافة كادر
-            </button>
-          )
-        }
-      />
-      <UserOnboardingModal
-        isOpen={addOpen}
-        onClose={() => {
-          setAddOpen(false)
-          setRefresh((n) => n + 1)
-        }}
-        professionalRole
-        organizations={auth.organizations}
       />
       <Panel title="دليل الكوادر">
         <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

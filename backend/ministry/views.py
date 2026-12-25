@@ -28,6 +28,7 @@ from ministry.serializers import (
 from core.serializers import OrganizationWriteSerializer
 from core.serializers import FacilityTypeSerializer, GovernorateSerializer
 from operations.models import Bed, BedAdmission, EmergencyVisit, SurgeryBooking, ImagingReport, CareReferral
+from core.models import MedicalSpecialty
 
 
 class MinistryViewMixin:
@@ -47,6 +48,42 @@ class MinistryViewMixin:
             resource_id=str(instance.pk) if instance is not None else None,
             metadata=metadata,
         )
+
+
+class MedicalSpecialtyViewSet(MinistryViewMixin, viewsets.ModelViewSet):
+    http_method_names = ['get', 'post', 'patch', 'head', 'options']
+    queryset = MedicalSpecialty.objects.all()
+
+    class SpecialtySerializer(serializers.ModelSerializer):
+        class Meta:
+            model = MedicalSpecialty
+            fields = ['id', 'name', 'is_active']
+
+    serializer_class = SpecialtySerializer
+
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)
+        permission = {'list': 'specialties.view', 'retrieve': 'specialties.view',
+                      'create': 'specialties.create', 'partial_update': 'specialties.update'}.get(self.action)
+        can_select = self.action == 'list' and request.query_params.get('active') == '1' and any(
+            allowed_governorates(request.user, code) != [] for code in ('licenses.view', 'licenses.create', 'licenses.update')
+        )
+        if permission and not can_select and allowed_governorates(request.user, permission) == []:
+            raise PermissionDenied('لا تملك صلاحية هذه العملية.')
+
+    def get_queryset(self):
+        qs = MedicalSpecialty.objects.all()
+        if self.action == 'list' and self.request.query_params.get('active') == '1':
+            qs = qs.filter(is_active=True)
+        return qs
+
+    def perform_create(self, serializer):
+        obj = serializer.save()
+        self.audit('CREATE', 'medical_specialty', obj)
+
+    def perform_update(self, serializer):
+        obj = serializer.save()
+        self.audit('UPDATE', 'medical_specialty', obj)
 
 
 class FacilityTypeViewSet(MinistryViewMixin, viewsets.ModelViewSet):
@@ -102,6 +139,10 @@ class FacilityTypeViewSet(MinistryViewMixin, viewsets.ModelViewSet):
 
     def require_permission(self, code):
         if self.request.user.is_superuser:
+            return
+        if code in SCOPE_PERMISSIONS:
+            if not allowed_governorates(self.request.user, code):
+                raise PermissionDenied(f'{code} permission is required.')
             return
         from accounts.models import Membership
         memberships = Membership.objects.filter(
@@ -182,6 +223,8 @@ class GovernorateScopeSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError('صلاحيات النطاق غير صالحة.')
         if (value.get('users.password.reset') and not value.get('users.manage')) or (value.get('users.manage') and not value.get('users.view')):
             raise serializers.ValidationError('فعّل عرض الحسابات ثم إدارتها قبل إعادة تعيين كلمة المرور.')
+        if (value.get('specialties.create') or value.get('specialties.update')) and not value.get('specialties.view'):
+            raise serializers.ValidationError('فعّل عرض الاختصاصات الطبية أولًا.')
         return value
 
     def validate_user(self, user):
@@ -817,6 +860,7 @@ class ProfessionalLicenseViewSet(MinistryViewMixin, viewsets.ModelViewSet):
             'list': 'licenses.view', 'retrieve': 'licenses.view', 'create': 'licenses.create',
             'partial_update': 'licenses.update', 'verify': 'licenses.verify',
             'suspend': 'licenses.suspend', 'revoke': 'licenses.revoke', 'license_options': 'licenses.create',
+            'candidates': 'licenses.create',
         }
         permission = permissions.get(self.action)
         if permission and allowed_governorates(request.user, permission) == []:
@@ -828,6 +872,18 @@ class ProfessionalLicenseViewSet(MinistryViewMixin, viewsets.ModelViewSet):
             'suspend': 'licenses.suspend', 'revoke': 'licenses.revoke',
         }.get(self.action, 'licenses.view')
         return filter_licenses(scoped_licenses(self.request.user, permission), self.request.query_params)
+
+    @action(detail=False, methods=['get'], url_path='candidates')
+    def candidates(self, request):
+        names = allowed_governorates(request.user, 'licenses.create')
+        users = User.objects.filter(is_active=True, is_superuser=False, deleted_at__isnull=True)
+        if names is not None:
+            users = users.filter(organization__governorate__in=names)
+        search = request.query_params.get('search', '').strip()[:200]
+        if len(search) < 2:
+            return Response([])
+        users = users.filter(Q(email__icontains=search) | Q(full_name__icontains=search))
+        return Response(list(users.order_by('email').values('id', 'email', 'full_name')[:30]))
 
     @action(detail=False, methods=['get'], url_path='options')
     def license_options(self, request):
@@ -1164,6 +1220,11 @@ class MinistryStatisticsView(MinistryViewMixin, viewsets.ViewSet):
         return Response(list(districts))
 
     def list(self, request):
+        # PostgreSQL JIT compilation of the row-security plans can cost
+        # substantially more than executing these aggregate queries.
+        # TenantContextMiddleware runs each request in a transaction.
+        with connection.cursor() as cursor:
+            cursor.execute('SET LOCAL jit = off')
         scoped_organizations = statistics_organizations(request)
         names = allowed_governorates(request.user, 'statistics.view')
         organization_id = request.query_params.get('organization')
@@ -1216,30 +1277,37 @@ class MinistryStatisticsView(MinistryViewMixin, viewsets.ViewSet):
             'imaging_reports': protected_count(ImagingReport.all_objects.filter(organization_id__in=permitted_ids, status='final').count()),
             'referrals': protected_count(CareReferral.all_objects.filter(organization_id__in=permitted_ids).count()),
         })
-        organization_rows = scoped_organizations.annotate(
-            encounter_count=Count('encounters', filter=Q(encounters__deleted_at__isnull=True), distinct=True),
-            lab_order_count=Count('clinicalorders', filter=Q(clinicalorders__order_type='lab', clinicalorders__deleted_at__isnull=True), distinct=True),
-            admission_count=Count('bedadmissions', filter=Q(bedadmissions__deleted_at__isnull=True), distinct=True),
-            active_admission_count=Count('bedadmissions', filter=Q(bedadmissions__deleted_at__isnull=True, bedadmissions__discharged_at__isnull=True), distinct=True),
-            bed_count=Count('beds', filter=Q(beds__deleted_at__isnull=True), distinct=True),
-            occupied_bed_count=Count('beds', filter=Q(beds__deleted_at__isnull=True, beds__status='occupied'), distinct=True),
-        ).values(
-            'id', 'name', 'org_type', 'encounter_count', 'lab_order_count',
-            'admission_count', 'active_admission_count', 'bed_count', 'occupied_bed_count',
-        ).order_by('name')
+        # Aggregate each relation independently. Joining all six relations
+        # multiplies rows before COUNT(DISTINCT ...) and becomes expensive
+        # as activity grows in a single facility.
+        def counts_by_organization(queryset):
+            return dict(queryset.filter(organization_id__in=permitted_ids)
+                        .order_by().values('organization_id')
+                        .annotate(total=Count('pk'))
+                        .values_list('organization_id', 'total'))
+
+        encounter_totals = counts_by_organization(encounter_queryset)
+        lab_totals = counts_by_organization(lab_queryset)
+        admission_totals = counts_by_organization(admission_queryset)
+        active_admission_totals = counts_by_organization(admission_queryset.filter(discharged_at__isnull=True))
+        beds = Bed.all_objects.filter(deleted_at__isnull=True)
+        bed_totals = counts_by_organization(beds)
+        occupied_totals = counts_by_organization(beds.filter(status='occupied'))
+        organization_rows = scoped_organizations.values('id', 'name', 'org_type').order_by('name')
         facility_metrics = []
         for row in organization_rows:
-            occupied = row['occupied_bed_count']
-            bed_count = row['bed_count']
+            org_id = row['id']
+            occupied = occupied_totals.get(org_id, 0)
+            bed_count = bed_totals.get(org_id, 0)
             occupancy_suppressed = 0 < occupied < 5
             facility_metrics.append({
                 'organization_id': row['id'],
                 'organization_name': row['name'],
                 'organization_type': row['org_type'],
-                'encounters': protected_count(row['encounter_count']),
-                'lab_orders': protected_count(row['lab_order_count']),
-                'admissions': protected_count(row['admission_count']),
-                'active_admissions': protected_count(row['active_admission_count']),
+                'encounters': protected_count(encounter_totals.get(org_id, 0)),
+                'lab_orders': protected_count(lab_totals.get(org_id, 0)),
+                'admissions': protected_count(admission_totals.get(org_id, 0)),
+                'active_admissions': protected_count(active_admission_totals.get(org_id, 0)),
                 'beds': bed_count,
                 'occupied_beds': protected_count(occupied),
                 'occupancy_rate': {

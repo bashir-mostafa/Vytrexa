@@ -46,13 +46,18 @@ class HasOrgPermission(BasePermission):
         if not request.user or not request.user.is_authenticated:
             return False
             
-        # Ministry staff have full access
-        if get_is_ministry_staff() or request.user.is_ministry_staff or request.user.is_superuser:
+        if not request.user.is_active or request.user.deleted_at is not None:
+            return False
+        if request.user.is_superuser:
             return True
             
         required_permission = getattr(view, 'required_permission', None)
         if not required_permission:
             return True
+
+        if request.user.is_ministry_staff:
+            from accounts.governorate_access import allowed_governorates
+            return bool(allowed_governorates(request.user, required_permission))
             
         tenant_id = get_current_tenant_id()
         if not tenant_id:

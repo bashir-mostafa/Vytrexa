@@ -37,7 +37,7 @@ const groupDefinitions = [
   { id: 'ministry-overview', title: 'المتابعة الوطنية', ids: ['ministry-dashboard', 'ministry-statistics', 'ministry-registry'] },
   { id: 'ministry-geography', title: 'الهيكل الإداري', ids: ['ministry-governorates', 'ministry-departments'] },
   { id: 'ministry-facility-management', title: 'إدارة المنشآت', ids: ['ministry-facilities', 'ministry-facility-types'] },
-  { id: 'ministry-workforce', title: 'الكوادر والتراخيص', ids: ['ministry-professionals', 'ministry-licenses'] },
+  { id: 'ministry-workforce', title: 'الكوادر والتراخيص', ids: ['ministry-professionals', 'ministry-licenses', 'medical-specialties'] },
   { id: 'ministry-access', title: 'إدارة الحسابات', ids: ['ministry-accounts', 'ministry-permission-groups', 'ministry-scopes'] },
   { id: 'ministry-compliance', title: 'الرقابة والتدقيق', ids: ['ministry-audit'] },
   { id: 'ministry-ai', title: 'الذكاء الاصطناعي', ids: ['ministry-ai-models'] },
@@ -64,10 +64,25 @@ export const staffPermissions = [
   'organizations.manage', 'departments.manage',
 ]
 
+// Management pages require an operation that can change their records.
+export const ministryManagementPermissions: Record<string, string[]> = {
+  'ministry-governorates': ['organizations.manage'],
+  'ministry-departments': ['facilities.update'],
+  'ministry-facilities': ['facilities.create', 'facilities.update', 'facilities.delete'],
+  'ministry-facility-types': ['facility_types.create', 'facility_types.update', 'facility_types.delete'],
+  'medical-specialties': ['specialties.create', 'specialties.update'],
+  'ministry-licenses': ['licenses.create', 'licenses.update', 'licenses.verify', 'licenses.suspend', 'licenses.revoke'],
+  'ministry-accounts': ['users.manage', 'users.password.reset', 'memberships.manage'],
+  'ministry-permission-groups': ['permissions.manage'],
+  'ministry-ai-models': ['ai_models.select', 'ai_models.manage'],
+}
+
 export const navigationItems: NavigationItem[] = [
+  { id: 'medical-specialties', title: 'الاختصاصات الطبية', path: '/medical-specialties',
+    description: 'إدارة اختصاصات الأطباء.', icon: Layers3, requiredPermissions: ['specialties.view'], ministryOnly: true },
   { id: 'ministry-departments', title: 'الأقسام الرئيسية', path: '/ministry-departments',
     description: 'إدارة الأقسام الداخلية للمنشآت الصحية.', icon: Layers3,
-    requiredPermissions: ['facilities.view'], ministryOnly: true },
+    requiredPermissions: ['facilities.update'], ministryOnly: true },
   { id: 'ministry-ai-models', title: 'إدارة النماذج', path: '/ministry-ai-models',
     description: 'عرض نماذج Ollama وتفعيلها وإدارة صلاحياتها.', icon: BrainCircuit,
     requiredPermissions: ['ai_models.view'], ministryOnly: true },
@@ -79,7 +94,7 @@ export const navigationItems: NavigationItem[] = [
   { id: 'reception', title: 'الاستقبال وقائمة الانتظار', path: '/reception', description: 'حجز المواعيد وتسجيل الوصول ومتابعة الخدمة.', icon: CalendarDays, requiredPermissions: ['operations.appointments.view'], moduleKeys: ['operations'] },
   { id: 'facility-privacy', title: 'خصوصية المنشأة والموافقات', path: '/facility-privacy', description: 'متابعة طلبات الوصول والموافقات والطوارئ ضمن المنشأة.', icon: ShieldCheck, requiredPermissions: ['patients.access_requests.view', 'patients.consents.view', 'patients.emergency_access.view', 'audit.view'], moduleKeys: ['patients'] },
   { id: 'ministry-scopes', title: 'نطاقات صلاحيات المحافظات', path: '/ministry-scopes', description: 'توزيع صلاحيات الموظفين حسب المحافظة.', icon: ShieldCheck, requiredPermissions: [], ministryOnly: true },
-  { id: 'ministry-governorates', title: 'إدارة المحافظات', path: '/ministry-governorates', description: 'إدارة سجل المحافظات.', icon: Map, requiredPermissions: ['ministry.view'], ministryOnly: true },
+  { id: 'ministry-governorates', title: 'إدارة المحافظات', path: '/ministry-governorates', description: 'إدارة سجل المحافظات.', icon: Map, requiredPermissions: ['organizations.manage'], ministryOnly: true },
   { id: 'reports', title: 'التقارير والإحصائيات', path: '/reports', description: 'تقارير تشغيلية مجمعة مع إمكانية التصدير.', icon: FileBarChart, requiredPermissions: ['operations.appointments.view'], moduleKeys: ['operations'] },
   {
     id: 'ministry-professionals',
@@ -117,7 +132,7 @@ export const navigationItems: NavigationItem[] = [
     path: '/ministry-facilities',
     description: 'إدارة المديريات والمناطق الصحية والمنشآت وفروعها.',
     icon: Building2,
-    requiredPermissions: ['facilities.view', 'facilities.create', 'facilities.update'],
+    requiredPermissions: ['facilities.create', 'facilities.update', 'facilities.delete'],
     ministryOnly: true,
   },
   {
@@ -249,7 +264,7 @@ export function isNavigationItemAvailable(
   auth: Pick<AuthState, 'is_ministry_staff' | 'permissions' | 'active_organization_id' | 'organizations' | 'is_superuser' | 'user'>,
 ): boolean {
   if (item.id === 'accounts-management-hidden') return false
-  if (item.id === 'ministry-permission-groups') return auth.is_superuser || (auth.is_ministry_staff && auth.permissions['permissions.view'] === true)
+  if (item.id === 'ministry-permission-groups') return auth.is_superuser || (auth.is_ministry_staff && auth.permissions['permissions.manage'] === true)
   // Super admin can access everything — including Accounts Management and
   // Ministry Governance — regardless of active organization, enabled modules,
   // or membership permissions. ask (task 3) requires `is_superuser` to always
@@ -260,17 +275,20 @@ export function isNavigationItemAvailable(
   // surfaces even after selecting an organization context.
   if (auth.is_ministry_staff) {
     if (!auth.is_superuser) {
+      const management = ministryManagementPermissions[item.id]
+      if (management) return management.some(permission => auth.permissions[permission] === true)
       if (item.id === 'ministry-accounts') return auth.permissions['users.view'] === true
-      if (item.id === 'ministry-departments') return auth.permissions['facilities.view'] === true
+      if (item.id === 'ministry-departments') return auth.permissions['facilities.update'] === true
       if (item.id === 'ministry-facility-types') return auth.permissions['facility_types.view'] === true
-      if (item.id === 'ministry-governorates') return auth.permissions['ministry.view'] === true
+      if (item.id === 'ministry-governorates') return auth.permissions['organizations.manage'] === true
       if (item.id === 'ministry-professionals') return auth.permissions['professionals.view'] === true
       if (item.id === 'ministry-licenses') return auth.permissions['licenses.view'] === true || auth.permissions['licenses.create'] === true
+      if (item.id === 'medical-specialties') return auth.permissions['specialties.view'] === true
       if (item.id === 'ministry-registry') return auth.permissions['registry.view'] === true || auth.permissions['registry.create'] === true
       if (item.id === 'ministry-audit') return auth.permissions['audit.view'] === true
       if (item.id === 'ministry-ai-models') return auth.permissions['ai_models.view'] === true
-      if (item.id === 'ministry-facilities') return ['facilities.view', 'facilities.create', 'facilities.update'].some((permission) => auth.permissions[permission] === true)
-      return item.id === 'ministry-dashboard' && auth.permissions['statistics.view'] === true
+      if (item.id === 'ministry-facilities') return item.requiredPermissions.some((permission) => auth.permissions[permission] === true)
+      return (item.id === 'ministry-dashboard' || item.id === 'ministry-statistics') && auth.permissions['statistics.view'] === true
     }
     if (item.id === 'ministry-facility-types') {
       return auth.permissions['facility_types.view'] === true

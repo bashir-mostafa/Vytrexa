@@ -4,9 +4,12 @@ SCOPE_PERMISSIONS = {
     'facilities.view', 'facilities.create', 'facilities.update', 'facilities.delete', 'statistics.view',
     'managers.view', 'managers.assign', 'managers.revoke',
     'professionals.view', 'licenses.view', 'licenses.create', 'licenses.update',
+    'specialties.view', 'specialties.create', 'specialties.update',
     'licenses.verify', 'licenses.suspend', 'licenses.revoke',
     'registry.view', 'registry.create', 'registry.update', 'registry.link', 'audit.view',
     'users.view', 'users.manage', 'users.password.reset',
+    'permissions.view', 'permissions.manage', 'facility_types.view', 'facility_types.create',
+    'facility_types.update', 'facility_types.delete',
 }
 
 

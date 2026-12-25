@@ -306,7 +306,8 @@ class Membership(models.Model):
             or self.user.deleted_at is not None
         ):
             return {}
-        effective = (self.extra_permissions or {}).copy()
+        effective = {key: True for key, enabled in (self.extra_permissions or {}).items()
+                     if enabled is True and not key.startswith('ai_models.')}
         for mg in self.membership_groups.select_related('permission_group').filter(
             permission_group__deleted_at__isnull=True, permission_group__is_active=True,
         ):

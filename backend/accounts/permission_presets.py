@@ -59,9 +59,14 @@ SYSTEM_PERMISSION_CODES = (
     'ai_assistant.summarize',
     'ministry.view',
     'statistics.view',
+    'specialties.view',
+    'specialties.create',
+    'specialties.update',
 )
 
 PERMISSION_REQUIRES = {
+    'specialties.create': ('specialties.view',),
+    'specialties.update': ('specialties.view',),
     'ai_models.select': ('ai_models.view',),
     'ai_models.manage': ('ai_models.view',),
     'users.manage': ('users.view',),

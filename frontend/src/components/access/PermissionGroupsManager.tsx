@@ -53,6 +53,7 @@ const categories: Record<string, string> = {
   sessions: 'الجلسات',
   audit: 'التدقيق',
   statistics: 'الإحصائيات الوطنية',
+  specialties: 'الاختصاصات الطبية',
   ministry: 'الوزارة',
   ai_assistant: 'الذكاء الاصطناعي',
   ai_models: 'إدارة نماذج الذكاء الاصطناعي',

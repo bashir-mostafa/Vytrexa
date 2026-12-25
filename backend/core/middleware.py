@@ -41,6 +41,7 @@ class TenantContextMiddleware(MiddlewareMixin):
         user_id = None
         is_ministry_staff = False
         jwt_context_loaded = False
+        facility_workspace = False
 
         # 1. Try to extract claims from JWT Authorization header
         auth_header = request.headers.get('Authorization', '')
@@ -50,6 +51,7 @@ class TenantContextMiddleware(MiddlewareMixin):
                 token = AccessToken(token_str)
                 user_id = token.get('user_id')
                 tenant_id = token.get('org_id')
+                facility_workspace = token.get('workspace') == 'facility'
                 jwt_context_loaded = True
             except Exception as e:
                 logger.debug(f"Failed to decode JWT token in middleware: {e}")
@@ -81,6 +83,12 @@ class TenantContextMiddleware(MiddlewareMixin):
                     deleted_at__isnull=True,
                     is_ministry_staff=True,
                 ).exists()
+            if facility_workspace and tenant_id and user_id:
+                from accounts.models import Membership
+                if Membership.objects.filter(user_id=user_id, organization_id=tenant_id,
+                    is_active=True, deleted_at__isnull=True, organization__is_active=True,
+                    organization__deleted_at__isnull=True).exists():
+                    is_ministry_staff = False
             set_is_ministry_staff(is_ministry_staff)
             if user_id and request.path_info.startswith('/api/') and request.path_info not in {
                 '/api/auth/me/', '/api/auth/change-password/', '/api/auth/refresh/', '/api/auth/login/',
@@ -107,6 +115,8 @@ class TenantContextMiddleware(MiddlewareMixin):
                 ) or (
                     path in {'/api/auth/me/', '/api/auth/change-password/', '/api/auth/refresh/', '/api/auth/login/'}
                     and request.method in {'GET', 'POST'}
+                ) or (
+                    path == '/api/auth/switch-org/' and request.method == 'POST'
                 ) or (
                     path in {'/api/core/organizations/', '/api/core/facility-type-catalog/'}
                     and request.method in {'GET', 'HEAD', 'OPTIONS'}
@@ -135,6 +145,11 @@ class TenantContextMiddleware(MiddlewareMixin):
                 ) or (
                     re.fullmatch(r'/api/auth/audit-logs/(?:\d+/)?', path)
                     and request.method in {'GET', 'HEAD', 'OPTIONS'}
+                ) or (
+                    re.fullmatch(r'/api/ministry/medical-specialties/(?:\d+/)?', path)
+                    and request.method in {'GET', 'POST', 'PATCH', 'HEAD', 'OPTIONS'}
+                ) or (
+                    path == '/api/ministry/licenses/candidates/' and request.method in {'GET', 'HEAD', 'OPTIONS'}
                 ) or (
                     re.fullmatch(r'/api/ministry/licenses/(?:(?:\d+/(?:verify/|suspend/|revoke/)?)|options/)?', path)
                     and request.method in {'GET', 'POST', 'PATCH', 'HEAD', 'OPTIONS'}

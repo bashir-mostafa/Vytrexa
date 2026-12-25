@@ -32,7 +32,7 @@ export function AccountsManagementPage() {
   const canResetPassword = is_superuser || hasPermission('users.password.reset')
   const canManageMemberships = is_superuser || (!is_ministry_staff && hasPermission('memberships.manage'))
   const canManageGroups = is_superuser || (!is_ministry_staff && hasPermission('permissions.manage'))
-  const [searchParams, setSearchParams] = useSearchParams()
+  const [searchParams] = useSearchParams()
   const showGroups = searchParams.get('tab') === 'groups' && canManageGroups
   const [accountDialog, setAccountDialog] = useState<{ account: UserAccount; reset: boolean } | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
@@ -152,25 +152,6 @@ export function AccountsManagementPage() {
         )}
       </header>
 
-      {canManageGroups && (
-        <div className="mb-5 flex gap-2 rounded-xl bg-slate-100 p-1">
-          {(
-            [
-              ['accounts', 'الحسابات'],
-              ['groups', 'مجموعات الصلاحيات'],
-            ] as const
-          ).map(([tab, label]) => (
-            <button
-              key={tab}
-              type="button"
-              className={`rounded-lg px-4 py-2 text-sm font-semibold ${showGroups === (tab === 'groups') ? 'bg-white text-teal-800 shadow-sm' : 'text-slate-600'}`}
-              onClick={() => setSearchParams(tab === 'groups' ? { tab: 'groups' } : {})}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
       {showGroups ? (
         <PermissionGroupsManager mode={is_ministry_staff ? 'ministry' : 'facility'} />
       ) : (

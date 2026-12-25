@@ -188,6 +188,7 @@ export function MinistryGovernancePage() {
     if (trimmedName.length > 255) errors.name = 'اسم المنشأة يجب ألا يتجاوز 255 حرفاً.'
     if (
       facilityForm.parent_id &&
+      (!editingFacility || Number(facilityForm.parent_id) !== editingFacility.parent_id) &&
       !flatFacilities.some((facility) => facility.id === Number(facilityForm.parent_id))
     )
       errors.parent_id = 'المنشأة الأم المحددة غير موجودة.'
@@ -218,7 +219,11 @@ export function MinistryGovernancePage() {
           payload.is_active === (editingFacility.status === 'active') &&
           JSON.stringify(payload.enabled_modules) === JSON.stringify(editingFacility.enabled_modules)
         await apiClient.patch(`/api/ministry/facilities/${editingFacility.id}/`, locationOnly
-          ? { latitude: payload.latitude, longitude: payload.longitude } : payload)
+          ? { latitude: payload.latitude, longitude: payload.longitude }
+          : (() => {
+              const { parent_id, ...changes } = payload
+              return parent_id === editingFacility.parent_id ? changes : payload
+            })())
       } else {
         await apiClient.post('/api/ministry/facilities/', payload)
       }

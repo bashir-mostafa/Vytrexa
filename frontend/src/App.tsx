@@ -3,10 +3,11 @@ import { LoadingState } from './components/OperationalUI'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { MinistryPermissionGroupsPage } from './pages/ministry/MinistryPermissionGroupsPage'
 import { AppShell } from './components/layout/AppShell'
-import { staffPermissions } from './config/navigation'
+import { staffPermissions, ministryManagementPermissions } from './config/navigation'
 import { PermissionGuard } from './components/access/PermissionGuard'
 import { ProtectedRoute } from './components/access/ProtectedRoute'
 import { LoginPage } from './pages/LoginPage'
+import { MedicalSpecialtiesPage } from './pages/ministry/MedicalSpecialtiesPage'
 import { useAuth } from './context/AuthContext'
 
 const DashboardPage = lazy(() =>
@@ -386,7 +387,7 @@ export default function App() {
               path="/ministry-facilities"
               element={
                 <PermissionGuard
-                  requiredPermissions={['facilities.view', 'facilities.create', 'facilities.update']}
+                  requiredPermissions={ministryManagementPermissions['ministry-facilities']}
                 >
                   <MinistryGovernancePage />
                 </PermissionGuard>
@@ -395,7 +396,7 @@ export default function App() {
             <Route
               path="/ministry-facility-types"
               element={
-                <PermissionGuard requiredPermissions={['facility_types.view']}>
+                <PermissionGuard requiredPermissions={ministryManagementPermissions['ministry-facility-types']}>
                   <MinistryFacilityTypesPage />
                 </PermissionGuard>
               }
@@ -403,7 +404,7 @@ export default function App() {
             <Route
               path="/ministry-departments"
               element={
-                <PermissionGuard requiredPermissions={['facilities.view']}>
+                <PermissionGuard requiredPermissions={ministryManagementPermissions['ministry-departments']}>
                   <MinistryDepartmentsPage />
                 </PermissionGuard>
               }
@@ -411,7 +412,7 @@ export default function App() {
             <Route
               path="/ministry-governorates"
               element={
-                <PermissionGuard requiredPermissions={['ministry.view']}>
+                <PermissionGuard requiredPermissions={ministryManagementPermissions['ministry-governorates']}>
                   <MinistryGovernoratesPage />
                 </PermissionGuard>
               }
@@ -432,7 +433,7 @@ export default function App() {
             <Route
               path="/ministry-ai-models"
               element={
-                <PermissionGuard requiredPermissions={['ai_models.view']}>
+                <PermissionGuard requiredPermissions={ministryManagementPermissions['ministry-ai-models']}>
                   <AIModelsPage />
                 </PermissionGuard>
               }
@@ -440,7 +441,7 @@ export default function App() {
             <Route
               path="/ministry-registry"
               element={
-                <PermissionGuard requiredPermissions={['ministry.view']}>
+                <PermissionGuard requiredPermissions={['registry.view', 'registry.create']}>
                   <MinistryRegistryPage />
                 </PermissionGuard>
               }
@@ -448,15 +449,18 @@ export default function App() {
             <Route
               path="/ministry-professionals"
               element={
-                <PermissionGuard requiredPermissions={['ministry.view']}>
+                <PermissionGuard requiredPermissions={['professionals.view']}>
                   <MinistryProfessionalsPage />
                 </PermissionGuard>
               }
             />
+            <Route path="/medical-specialties" element={
+              <PermissionGuard requiredPermissions={ministryManagementPermissions['medical-specialties']}><MedicalSpecialtiesPage /></PermissionGuard>
+            } />
             <Route
               path="/ministry-licenses"
               element={
-                <PermissionGuard requiredPermissions={['ministry.view']}>
+                <PermissionGuard requiredPermissions={ministryManagementPermissions['ministry-licenses']}>
                   <MinistryLicensesPage />
                 </PermissionGuard>
               }
@@ -464,14 +468,14 @@ export default function App() {
             <Route
               path="/ministry-accounts"
               element={
-                <PermissionGuard requiredPermissions={['ministry.view']}>
+                <PermissionGuard requiredPermissions={ministryManagementPermissions['ministry-accounts']}>
                   <AccountsManagementPage />
                 </PermissionGuard>
               }
             />
             <Route
               path="/ministry-permission-groups"
-              element={<PermissionGuard requiredPermissions={['permissions.view']}>
+              element={<PermissionGuard requiredPermissions={ministryManagementPermissions['ministry-permission-groups']}>
                 <MinistryPermissionGroupsPage />
               </PermissionGuard>}
             />

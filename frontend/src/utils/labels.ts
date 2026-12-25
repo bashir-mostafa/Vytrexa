@@ -67,6 +67,9 @@ export const roleLabels: Record<string, string> = {
 }
 
 export const permissionLabels: Record<string, string> = {
+  'specialties.view': 'عرض الاختصاصات الطبية',
+  'specialties.create': 'إضافة اختصاص طبي',
+  'specialties.update': 'تعديل وتفعيل الاختصاصات الطبية',
   'facility_types.view': 'عرض أنواع المنشآت',
   'facility_types.create': 'إضافة أنواع المنشآت',
   'facility_types.update': 'تعديل أنواع المنشآت',
@@ -133,6 +136,9 @@ export const permissionLabels: Record<string, string> = {
 }
 
 export const systemPermissionCodes = [
+  'specialties.view',
+  'specialties.create',
+  'specialties.update',
   'facility_types.view',
   'facility_types.create',
   'facility_types.update',

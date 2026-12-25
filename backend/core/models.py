@@ -1,4 +1,12 @@
 from django.db import models
+
+
+class MedicalSpecialty(models.Model):
+    name = models.CharField(max_length=255, unique=True)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ['name']
 from core.context import get_current_tenant_id
 
 

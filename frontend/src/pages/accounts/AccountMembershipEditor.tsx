@@ -27,6 +27,7 @@ interface Group {
 interface Organization {
   id: number
   name: string
+  org_type?: string
 }
 type ListResponse<T> = T[] | { results?: T[] }
 const asList = <T,>(value: ListResponse<T>): T[] =>
@@ -202,7 +203,7 @@ export function AccountMembershipEditor({
                 className="mt-2 h-11 w-full rounded-xl border bg-white px-3 text-sm"
               >
                 <option value="">اختر المنشأة</option>
-                {organizations.map((o) => (
+                {organizations.filter(o => o.org_type !== 'hq' || (selectedId !== null && o.id === organizationId)).map((o) => (
                   <option key={o.id} value={o.id}>
                     {o.name}
                   </option>

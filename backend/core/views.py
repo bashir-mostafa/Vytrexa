@@ -127,7 +127,30 @@ class OrganizationListView(WritePermissionMixin, APIView):
 
     def get(self, request):
         if request.user.is_ministry_staff and not request.user.is_superuser:
-            return Response([])
+            from accounts.governorate_access import allowed_governorates
+            from django.db.models import Q
+
+            memberships = Membership.objects.filter(
+                user=request.user, is_active=True, deleted_at__isnull=True,
+                organization__is_active=True, organization__deleted_at__isnull=True,
+            )
+            membership_by_org = {m.organization_id: m for m in memberships}
+            allowed = allowed_governorates(request.user, 'facilities.view') or []
+            organizations = Organization.objects.filter(
+                Q(pk__in=membership_by_org) | Q(governorate__in=allowed),
+                is_active=True, deleted_at__isnull=True,
+            ).select_related('parent').order_by('name')
+            search = request.query_params.get('search', '').strip()
+            if search:
+                organizations = organizations.filter(name__icontains=search)
+            org_type = request.query_params.get('org_type')
+            if org_type:
+                organizations = organizations.filter(org_type=org_type)
+            ordering = request.query_params.get('ordering', 'name')
+            if ordering.lstrip('-') not in {'name', 'org_type', 'created_at'}:
+                ordering = 'name'
+            return _paginate_if_requested(request, organizations.order_by(ordering, 'id'),
+                lambda row: self.serialize_organization(row, membership_by_org.get(row.pk)))
         if self._is_ministry_user(request):
             organizations = Organization.objects.filter(
                 is_active=True,

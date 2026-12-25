@@ -1,13 +1,15 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Loader2 } from 'lucide-react'
 import { Modal, ErrorAlert, PrimaryButton, SecondaryButton } from '../../components/OperationalUI'
 import { ModernSelect } from '../../components/forms/ModernSelect'
 import { useFacilityTypeLabel } from '../../hooks/useFacilityTypeLabel'
 import type { OrganizationInfo } from '../../types/auth'
+import { useAuth } from '../../context/AuthContext'
 import { apiClient, getApiErrorMessage } from '../../api/client'
 import type { DepartmentOption, PermissionGroupOption } from './accountTypes'
 
 interface CreateForm {
+  ministry_account: boolean
   full_name: string
   username: string
   national_id: string
@@ -41,10 +43,21 @@ export function CreateAccountDialog({
   onClose,
   onSaved,
 }: Props) {
+  const { is_superuser } = useAuth()
   const getTypeLabel = useFacilityTypeLabel()
   const [createError, setCreateError] = useState('')
   const [creating, setCreating] = useState(false)
+  const [specialties, setSpecialties] = useState<Array<{ id: number; name: string }>>([])
+  useEffect(() => {
+    const controller = new AbortController()
+    apiClient.get<Array<{ id: number; name: string }>>('/api/ministry/medical-specialties/', {
+      params: { active: 1 }, signal: controller.signal,
+    }).then(({ data }) => setSpecialties(data))
+      .catch(error => { if (!controller.signal.aborted) setCreateError(getApiErrorMessage(error)) })
+    return () => controller.abort()
+  }, [])
   const [form, setForm] = useState<CreateForm>({
+    ministry_account: false,
     full_name: '',
     username: '',
     national_id: '',
@@ -77,6 +90,7 @@ export function CreateAccountDialog({
         email: form.email.trim(),
         password: form.password || undefined,
         organization_id: form.organization_id ? Number(form.organization_id) : null,
+        ministry_account: is_superuser && form.ministry_account,
         department_id: form.department_id ? Number(form.department_id) : null,
         department_ids: form.department_ids.map(Number),
         permission_group_ids: permissionGroupIds,
@@ -104,7 +118,7 @@ export function CreateAccountDialog({
 
   const relevantGroups = permissionGroups.filter((group) => {
     if (!group.is_active) return false
-    if (!form.organization_id) return group.organization === null
+    if (!form.organization_id) return false
     return group.organization === null || group.organization === Number(form.organization_id)
   })
 
@@ -165,6 +179,10 @@ export function CreateAccountDialog({
           </div>
         </AccountSection>
         <AccountSection title="المنشأة والصلاحيات" description="حدد جهة العمل والأقسام ومجموعات الصلاحيات">
+          {is_superuser && form.organization_id && <label className="mb-3 flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={form.ministry_account} onChange={e => setForm(current => ({ ...current, ministry_account: e.target.checked }))} />
+            حساب وزارة مع عضوية منشأة
+          </label>}
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="المنشأة">
               <ModernSelect
@@ -181,7 +199,7 @@ export function CreateAccountDialog({
                 className="form-control"
               >
                 <option value="">حساب وزارة بدون عضوية منشأة</option>
-                {organizations.map((org) => (
+                {organizations.filter(org => org.org_type !== 'hq').map((org) => (
                   <option key={org.id} value={org.id}>
                     {org.name} — {getTypeLabel(org.org_type)}
                   </option>
@@ -216,7 +234,7 @@ export function CreateAccountDialog({
                   ))}
               </ModernSelect>
             </Field>
-            <Field label="مجموعات الصلاحيات">
+            {form.organization_id && <Field label="مجموعات صلاحيات المنشأة">
               <ModernSelect
                 multiple
                 value={form.permission_group_ids}
@@ -240,7 +258,8 @@ export function CreateAccountDialog({
                   {relevantGroups.map((group) => `${group.id}: ${group.name}`).join(' · ')}
                 </span>
               )}
-            </Field>
+            </Field>}
+            {!form.organization_id && <p className="text-sm text-slate-500">تُمنح صلاحيات الوزارة من صفحة نطاقات صلاحيات المحافظات بعد إنشاء الحساب.</p>}
           </div>
         </AccountSection>
         <AccountSection title="الترخيص المهني" description="اختياري، أدخل رقم الترخيص لإظهار بقية الحقول">
@@ -258,14 +277,11 @@ export function CreateAccountDialog({
             {form.license_number && (
               <>
                 <Field label="الاختصاص">
-                  <input
-                    required
-                    value={form.specialty}
-                    onChange={(event) =>
-                      setForm((current) => ({ ...current, specialty: event.target.value }))
-                    }
-                    className="form-control"
-                  />
+                  <ModernSelect required value={form.specialty}
+                    onChange={event => setForm(current => ({ ...current, specialty: event.target.value }))}>
+                    <option value="">اختر الاختصاص</option>
+                    {specialties.map(s => <option key={s.id} value={s.name}>{s.name}</option>)}
+                  </ModernSelect>
                 </Field>
                 <Field label="تاريخ انتهاء الترخيص">
                   <input

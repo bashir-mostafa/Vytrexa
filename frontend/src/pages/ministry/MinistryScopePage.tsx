@@ -38,6 +38,9 @@ const labels: Record<string, string> = {
   'managers.revoke': 'سحب دور مدير المنشأة',
   'professionals.view': 'عرض دليل الكوادر',
   'licenses.view': 'عرض التراخيص',
+  'specialties.view': 'عرض الاختصاصات الطبية',
+  'specialties.create': 'إضافة اختصاص طبي',
+  'specialties.update': 'تعديل وتفعيل الاختصاصات الطبية',
   'licenses.create': 'إضافة ترخيص',
   'licenses.update': 'تعديل بيانات الترخيص',
   'licenses.verify': 'التحقق من الترخيص',
@@ -53,7 +56,7 @@ const permissionGroups: { title: string; icon: LucideIcon; keys: string[] }[] = 
   { title: 'المنشآت والمديريات والمناطق الصحية', icon: Building2, keys: ['facilities.view', 'facilities.create', 'facilities.update', 'facilities.delete'] },
   { title: 'مديرو المنشآت', icon: UsersRound, keys: ['managers.view', 'managers.assign', 'managers.revoke'] },
   { title: 'الإحصاءات', icon: BarChart3, keys: ['statistics.view'] },
-  { title: 'الكوادر والتراخيص', icon: UsersRound, keys: ['professionals.view', 'licenses.view', 'licenses.create', 'licenses.update', 'licenses.verify', 'licenses.suspend', 'licenses.revoke'] },
+  { title: 'الكوادر والتراخيص', icon: UsersRound, keys: ['professionals.view', 'licenses.view', 'licenses.create', 'licenses.update', 'licenses.verify', 'licenses.suspend', 'licenses.revoke', 'specialties.view', 'specialties.create', 'specialties.update'] },
   { title: 'الهوية الصحية الوطنية', icon: ShieldCheck, keys: ['registry.view', 'registry.create', 'registry.update', 'registry.link'] },
 ]
 const blank = () => ({ user: '', governorate: '', permissions: {} as Record<string, boolean>, is_active: true })

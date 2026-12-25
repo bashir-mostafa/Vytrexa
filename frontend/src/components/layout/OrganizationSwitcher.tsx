@@ -22,7 +22,7 @@ export function OrganizationSwitcher({ compact = false }: { compact?: boolean })
   const [error, setError] = useState('')
 
   async function handleChange(value: string) {
-    if (value === '' && isSuperOrMinistry) {
+    if (value === '' && canReturnToMinistry) {
       if (active_organization_id) await returnToMinistry()
       return
     }
@@ -49,14 +49,15 @@ export function OrganizationSwitcher({ compact = false }: { compact?: boolean })
   }
 
   // Superusers and ministry staff can see ALL active organizations
-  const isSuperOrMinistry = is_ministry_staff || user?.is_ministry_staff === true || user?.is_superuser === true
+  const canReturnToMinistry = is_ministry_staff || user?.is_ministry_staff === true || user?.is_superuser === true
+  const isSuperOrMinistry = is_ministry_staff || user?.is_superuser === true
   const activeMemberships = user?.memberships.filter(
     (membership) => membership.is_active,
   ) ?? []
   
   // For superusers/ministry: show all active organizations
   // For regular users: only show organizations they have active membership in
-  const switchableOrganizations = isSuperOrMinistry
+  const switchableOrganizations = user?.is_superuser
     ? organizations.filter((org) => org.organization_is_active !== false)
     : organizations.filter((organization) =>
         activeMemberships.some((membership) => Number(membership.organization) === Number(organization.id)),
@@ -91,12 +92,12 @@ export function OrganizationSwitcher({ compact = false }: { compact?: boolean })
         <ModernSelect
           id="active-organization"
           value={active_organization_id ?? ''}
-          disabled={isSwitching || (!canSwitch && !(isSuperOrMinistry && active_organization_id))}
+          disabled={isSwitching || (!canSwitch && !(canReturnToMinistry && active_organization_id))}
           onChange={(event) => void handleChange(event.target.value)}
           className={`w-full min-w-0 appearance-none border border-slate-200 bg-white ps-10 pe-9 font-semibold text-slate-800 outline-none transition hover:border-teal-300 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 ${compact ? 'header-organization-select h-9 rounded-lg text-xs' : 'h-11 rounded-xl text-sm shadow-sm'}`}
           aria-describedby={error ? 'organization-switch-error' : undefined}
         >
-          {isSuperOrMinistry && <option value="">السياق الوطني للوزارة</option>}
+          {canReturnToMinistry && <option value="">السياق الوطني للوزارة</option>}
           {!isSuperOrMinistry && switchableOrganizations.length === 0 && (
             <option value="">لم يتم اختيار منشأة</option>
           )}
@@ -117,7 +118,7 @@ export function OrganizationSwitcher({ compact = false }: { compact?: boolean })
           <span className="absolute -end-6 h-4 w-4 animate-spin rounded-full border-2 border-teal-700 border-t-transparent" />
         )}
       </div>
-      {!compact && isSuperOrMinistry && active_organization_id && (
+      {!compact && canReturnToMinistry && active_organization_id && (
         <button type="button" disabled={isSwitching} onClick={() => void returnToMinistry()} className="mt-1 text-xs font-semibold text-teal-700 hover:underline disabled:opacity-50">العودة إلى الوزارة</button>
       )}
       {error && (

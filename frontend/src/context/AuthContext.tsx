@@ -147,7 +147,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const switchOrganization = useCallback(async (organizationId: number | null) => {
     const response = await apiClient.post<AuthTokens & {
     active_organization: { id: number; name: string } | null
-    }>('/api/auth/switch-org/', { organization_id: organizationId })
+    workspace: 'facility' | 'ministry'
+    }>('/api/auth/switch-org/', {
+      organization_id: organizationId,
+      facility_workspace: organizationId !== null && auth.user?.is_ministry_staff === true &&
+        auth.user.memberships.some(m => m.is_active && Number(m.organization) === organizationId),
+    })
 
     setTokens(response.data)
     setAuth((previous) => ({
@@ -155,13 +160,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       accessToken: response.data.access,
       refreshToken: response.data.refresh,
       active_organization_id: response.data.active_organization?.id ?? null,
+      is_ministry_staff: response.data.workspace === 'ministry',
       membership_id:
         previous.organizations.find((item) => item.id === organizationId)?.membership_id ?? null,
       roles: [],
       permissions: {},
     }))
     await hydrate()
-  }, [hydrate])
+  }, [hydrate, auth.user])
 
   const hasPermission = useCallback(
     (required: string | string[]) => {

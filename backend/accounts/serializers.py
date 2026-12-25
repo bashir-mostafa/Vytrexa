@@ -38,6 +38,12 @@ class UserSerializer(serializers.ModelSerializer):
     default_department_name = serializers.CharField(source='default_department.name', read_only=True)
     memberships = serializers.SerializerMethodField()
     governorate_scopes = serializers.SerializerMethodField()
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if getattr(instance, '_ministry_role', False):
+            data['is_ministry_staff'] = True
+        return data
     
     class Meta:
         model = User
@@ -54,7 +60,9 @@ class UserSerializer(serializers.ModelSerializer):
         active_memberships = obj.memberships.filter(is_active=True, deleted_at__isnull=True)
         request = self.context.get('request')
         actor = getattr(request, 'user', None)
-        if actor and not (actor.is_superuser or actor.is_ministry_staff):
+        if actor and actor.pk == obj.pk:
+            pass
+        elif actor and not (actor.is_superuser or actor.is_ministry_staff):
             active_memberships = active_memberships.filter(organization_id=get_current_tenant_id())
         elif actor and actor.is_ministry_staff and not actor.is_superuser:
             from accounts.governorate_access import allowed_governorates
@@ -255,6 +263,8 @@ class MeSerializer(serializers.Serializer):
         return obj.organization_id
 
     def get_is_ministry_staff(self, obj):
+        if self.context.get('facility_workspace'):
+            return False
         return bool(
             self.context.get('is_ministry_staff', False)
             or obj.is_ministry_staff
@@ -284,7 +294,7 @@ class MeSerializer(serializers.Serializer):
             from accounts.permission_presets import SYSTEM_PERMISSION_CODES
 
             return {code: True for code in SYSTEM_PERMISSION_CODES}
-        if obj.is_ministry_staff:
+        if obj.is_ministry_staff and not self.context.get('facility_workspace'):
             from accounts.models import MinistryGovernorateScope
             from ai_assistant.model_service import model_permissions
             scopes = MinistryGovernorateScope.objects.filter(user=obj, is_active=True, governorate__is_active=True)
@@ -697,6 +707,7 @@ class UserOnboardSerializer(serializers.Serializer):
     national_id = serializers.CharField(max_length=50, required=False, allow_blank=True, allow_null=True)
     password = serializers.CharField(write_only=True, min_length=8, required=False, allow_blank=True)
     organization_id = serializers.IntegerField(required=False, allow_null=True)
+    ministry_account = serializers.BooleanField(required=False, default=False)
     permission_group_ids = serializers.ListField(
         child=serializers.IntegerField(min_value=1),
         required=False,
@@ -718,6 +729,8 @@ class UserOnboardSerializer(serializers.Serializer):
         
         # Check if user is trying to assign to a different organization
         organization_id = attrs.get('organization_id')
+        if attrs.get('ministry_account') and not request.user.is_superuser:
+            raise serializers.ValidationError({'ministry_account': 'تحديد الصفة الوزارية متاح للمدير الأعلى.'})
         if not is_ministry and organization_id is not None:
             tenant_id = get_current_tenant_id()
             if tenant_id and organization_id != tenant_id:
@@ -757,6 +770,8 @@ class UserOnboardSerializer(serializers.Serializer):
                 raise serializers.ValidationError({'department_ids': 'يجب أن تتبع جميع الأقسام للمنشأة المحددة.'})
 
         group_ids = attrs.get('permission_group_ids', [])
+        if organization_id is None and group_ids:
+            raise serializers.ValidationError({'permission_group_ids': 'صلاحيات الوزارة تُمنح عبر نطاقات المحافظات دون عضوية منشأة.'})
         if organization_id and group_ids:
             valid_group_count = PermissionGroup.all_objects.filter(
                 pk__in=group_ids, deleted_at__isnull=True, is_active=True,
@@ -826,7 +841,7 @@ class UserOnboardSerializer(serializers.Serializer):
                 email=email,
                 full_name=full_name,
                 national_id=national_id,
-                is_ministry_staff=bool(organization_id is None and is_ministry),
+                is_ministry_staff=bool(validated_data.get('ministry_account') or (organization_id is None and is_ministry)),
                 organization_id=organization_id,
                 default_department_id=department_id,
                 is_active=True,
